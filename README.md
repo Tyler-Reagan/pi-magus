@@ -4,4 +4,55 @@ Extensions and code for a custom UI for the pi / pi-bolt agent harness.
 
 ## Components
 
-- **Improved tree view** (planned): the first component.
+### `/branches`: improved tree view
+
+A session branch browser with a real hierarchy: branches fork under the branch
+they split from and fold so long sessions stay readable.
+
+- **Hierarchy**: nested branches are indented with tree connectors. Each row
+  shows the branch's turn count and age (no token/cost stats).
+- **Fork provenance**: child branches show where and when they forked in the
+  preview header (parent branch, fork turn, age).
+- **Collapse**: branches with children that are not on the active path are
+  folded by default; `space` toggles the selected branch.
+- **Search**: `/` searches your messages and the agent's last replies across
+  every branch. `esc` clears the search while keeping the selected match.
+- **Inline rename**: `r` turns the selected row into an input field. `enter`
+  saves, `esc` cancels, an empty value clears the name.
+- **Jumps**: `enter` jumps to the selected branch or message, using the same
+  summarize-or-not choice as `/tree`. `b` jumps back to where you came from.
+
+### Keys
+
+```
+↑↓ move · tab/←→ switch side · enter jump there · space fold · / search
+r rename · b back · e end · esc close
+```
+
+## Install
+
+Install the package with pi-bolt:
+
+```sh
+pi-bolt install git:github.com/Tyler-Reagan/pi-magus
+```
+
+Or try it locally without installing:
+
+```sh
+pi-bolt -e ./extensions/branches.ts
+```
+
+Then run `/branches` in a session.
+
+## Development
+
+```sh
+npm install
+npm test
+npm run check
+```
+
+## Credits
+
+Inspired by [builtbyleo/pi-branches](https://github.com/builtbyleo/pi-branches) (MIT).

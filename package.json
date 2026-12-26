@@ -1,0 +1,36 @@
+{
+  "name": "pi-magus",
+  "version": "0.1.0",
+  "description": "Custom UI extensions for the pi / pi-bolt agent harness",
+  "license": "MIT",
+  "author": "Tyler Reagan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tyler-Reagan/pi-magus.git"
+  },
+  "homepage": "https://github.com/Tyler-Reagan/pi-magus#readme",
+  "files": [
+    "extensions",
+    "lib"
+  ],
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.11.0",
+    "@earendil-works/pi-tui": "^1.11.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.7.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/branches.ts"
+    ]
+  }
+}
