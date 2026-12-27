@@ -39,6 +39,12 @@ Opens a file in `$VISUAL`/`$EDITOR` (falling back to the first of `vim`, `nvim`,
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
 
+### `/fork-split`: fork the session into a Rex pane
+
+Forks the current session (`pi --fork`) into a new pi pane beside this one, so both can continue independently. `/fork-split <prompt>` starts the fork with that prompt.
+
+Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`. The session needs at least one message.
+
 ## Install
 
 Install the package with pi-bolt:

@@ -12,11 +12,16 @@ export function parseTarget(arg: string, cwd: string): Target {
 	return m ? { path: resolve(cwd, expandHome(m[1])), line: Number(m[2]) } : { path: resolve(cwd, expandHome(arg.trim())) };
 }
 
+/** `rex split` argv that runs `cmd` in a pane to the right of `block`. */
+export function rexSplit(block: string, cwd: string, label: string, cmd: string[]): string[] {
+	return ["split", "-b", block, "--split=right", "--ratio", "50", "-c", cwd, "--label", label, "--json", "--", ...cmd];
+}
+
 /** `rex split` argv that opens the file in an editor pane beside `block`. */
 export function splitArgs(block: string, cwd: string, editor: string, t: Target): string[] {
-	// "+N file" is understood by vim, nvim, nano, emacs, micro and helix-less editors; others just open the file.
+	// "+N file" is understood by vim, nvim, nano, emacs and micro; other editors just open the file.
 	const goto = t.line ? [`+${t.line}`] : [];
-	return ["split", "-b", block, "--split=right", "--ratio", "50", "-c", cwd, "--label", "Edit", "--json", "--", ...editor.split(/\s+/).filter(Boolean), ...goto, t.path];
+	return rexSplit(block, cwd, "Edit", [...editor.split(/\s+/).filter(Boolean), ...goto, t.path]);
 }
 
 /** Entries of the directory named by `prefix` (relative to cwd) that start with its last segment; dirs end in "/". */
