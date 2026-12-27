@@ -1,13 +1,14 @@
 /**
  * /edit — open a file in your editor in a Rex split beside pi.
  *
- *   /edit src/a.ts:42   open at a line (tab completes paths)
+ *   /edit src/a.ts:42   open at a line (tab completes paths and keeps going into directories; enter submits)
  *   /edit               pick from files the agent edited/wrote this session
  *   ctrl+shift+e        open the file the agent changed last, at the changed line
  *
  * Needs the `rex` CLI and a pi pane run by Rex (REX_BLOCK). Editor is $VISUAL, $EDITOR, or the first of vim, nvim, nano, vi on PATH.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { matchesKey } from "@earendil-works/pi-tui";
 import { relative } from "node:path";
 import { completePaths, parseTarget, splitArgs } from "../lib/rex-edit.ts";
 import type { Target } from "../lib/rex-edit.ts";
@@ -24,6 +25,33 @@ export default function (pi: ExtensionAPI) {
 		touched.delete(target.path);
 		touched.set(target.path, { path: target.path, line });
 	});
+
+	// pi's menu applies the pick on both Tab and Enter and then stops. In "/edit ..." we want Tab to keep
+	// completing (reopen the menu inside a directory) and Enter to submit. The core editor can't be told, so
+	// after it handles the key we replay one more key through stdin, tagged so we don't react to our own.
+	let unsubscribe: (() => void) | undefined;
+	let replaying = false;
+	pi.on("session_start", (_e, ctx) => {
+		unsubscribe?.();
+		if (!ctx.hasUI) return;
+		unsubscribe = ctx.ui.onTerminalInput((data) => {
+			const tab = matchesKey(data, "tab");
+			if (replaying || (!tab && !matchesKey(data, "enter")) || !ctx.ui.getEditorText().startsWith("/edit ")) return;
+			const before = ctx.ui.getEditorText();
+			setTimeout(() => {
+				const after = ctx.ui.getEditorText();
+				const replay = tab
+					? after !== before && after.endsWith("/") ? "\t" : undefined // applied a directory: reopen the menu
+					: after.startsWith("/edit ") ? "\r" : undefined; // menu swallowed Enter: submit
+				if (!replay) return;
+				replaying = true;
+				process.stdin.emit("data", replay);
+				replaying = false;
+			}, 0);
+			return undefined;
+		});
+	});
+	pi.on("session_shutdown", () => unsubscribe?.());
 
 	async function open(target: Target, notify: (m: string, t: "info" | "error") => void) {
 		const block = process.env.REX_BLOCK;
