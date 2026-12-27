@@ -29,6 +29,16 @@ they split from and fold so long sessions stay readable.
 r rename · b back · e end · esc close
 ```
 
+### `/edit`: open files in Rex
+
+Opens a file in `$VISUAL`/`$EDITOR` (falling back to the first of `vim`, `nvim`, `nano`, `vi` on `PATH`) in a Rex split beside pi.
+
+- `/edit src/a.ts:42` opens at a line.
+- `/edit` picks from files pi edited or wrote this session (most recent first).
+- `ctrl+shift+e` opens the file pi changed last, at the changed line.
+
+Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
+
 ## Install
 
 Install the package with pi-bolt:
