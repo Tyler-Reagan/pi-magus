@@ -31,7 +31,8 @@
   "pi": {
     "extensions": [
       "./extensions/branches.ts",
-      "./extensions/rex-edit.ts"
+      "./extensions/rex-edit.ts",
+      "./extensions/rex-fork.ts"
     ]
   }
 }
