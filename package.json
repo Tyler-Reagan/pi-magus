@@ -32,6 +32,7 @@
     "extensions": [
       "./extensions/branches.ts",
       "./extensions/magus.ts",
+      "./extensions/powerline.ts",
       "./extensions/rex-edit.ts",
       "./extensions/rex-fork.ts"
     ]

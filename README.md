@@ -33,6 +33,27 @@ they split from and fold so long sessions stay readable.
 r rename · b back · e end · esc close
 ```
 
+### `/powerline`: status bar & rounded editor border
+
+Powerline-style status bar with a rounded editor border (`╭─╮`) and responsive segment dropping for narrow Rex split panes.
+
+- **Segments**: `model`, `thinking`, `path`, `git` (branch via Pi's footer provider; optional dirty/staged counts), `subagents` (tracks `pi-subagents` via `pi.events`), `context_pct`, `token_in`, `token_out`, `cache_read`, `cache_write`, `cost`, `extension_statuses`.
+- **Commands**: `/powerline` (toggle), `/powerline <default|minimal|compact|full|nerd>`, `/powerline placement <above|below|toggle>`, `/powerline indicator <editor-border|above-powerline|toggle>`, `/powerline git-status <on|off|toggle>`, `/powerline reload`.
+- **Config** (`~/.pi/agent/settings.json` or `.pi/settings.json` under `magus.powerline`):
+  ```json
+  {
+    "magus": {
+      "powerline": {
+        "preset": "default",
+        "placement": "below",
+        "workingIndicatorPlacement": "editor-border",
+        "gitStatus": false,
+        "disabledSegments": []
+      }
+    }
+  }
+  ```
+
 ### `/edit`: open files in Rex
 
 Opens a file in `$VISUAL`/`$EDITOR` (falling back to the first of `vim`, `nvim`, `nano`, `vi` on `PATH`) in a Rex split beside pi.
