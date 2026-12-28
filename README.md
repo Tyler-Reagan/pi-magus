@@ -8,6 +8,10 @@ Extensions and code for a custom UI for the pi / pi-bolt agent harness.
 
 Replaces the startup TUI header with the star-surrounded, gradient `MAGUS` wordmark.
 
+### Whimsy working messages
+
+Sets a random wizard-themed working message on `turn_start` and resets it on `turn_end`.
+
 ### `/branches`: improved tree view
 
 A session branch browser with a real hierarchy: branches fork under the branch

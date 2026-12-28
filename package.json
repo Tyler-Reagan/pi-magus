@@ -34,7 +34,8 @@
       "./extensions/magus.ts",
       "./extensions/powerline.ts",
       "./extensions/rex-edit.ts",
-      "./extensions/rex-fork.ts"
+      "./extensions/rex-fork.ts",
+      "./extensions/whimsy.ts"
     ]
   }
 }
