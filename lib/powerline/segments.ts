@@ -19,8 +19,6 @@ export interface GitDirty {
 
 export interface SubagentState {
 	activeIds: Set<string>;
-	/** Fallback counter when events omit an id. */
-	anonymousActive: number;
 	totalCost: number;
 }
 
@@ -39,7 +37,6 @@ export interface SegmentInput {
 	subagents: SubagentState;
 	extensionStatuses: ReadonlyMap<string, string>;
 	compactPath?: boolean;
-	hideSubagentStatusKey?: boolean;
 }
 
 export interface RenderedSegment {
@@ -51,65 +48,86 @@ export interface RenderedSegment {
 }
 
 export function createSubagentState(): SubagentState {
-	return { activeIds: new Set(), anonymousActive: 0, totalCost: 0 };
+	return { activeIds: new Set(), totalCost: 0 };
 }
 
 export function activeSubagentCount(state: SubagentState): number {
-	return state.activeIds.size + state.anonymousActive;
+	return state.activeIds.size;
 }
 
-/** Update subagent state from `pi.events` (`subagents:*` or `task:subagent:lifecycle`). */
+function payloadIds(data: Record<string, unknown>): string[] {
+	return [data.id, data.runId, data.asyncId].filter((v): v is string => typeof v === "string" && v.length > 0);
+}
+
+function payloadCost(data: Record<string, unknown>): number {
+	const totalCost = data.totalCost as { costUsd?: unknown } | undefined;
+	if (typeof totalCost?.costUsd === "number") return totalCost.costUsd;
+	const usage = (data.usage ?? data.totalChildUsage) as { cost?: number | { total?: number } } | undefined;
+	if (typeof usage?.cost === "number") return usage.cost;
+	if (typeof usage?.cost?.total === "number") return usage.cost.total;
+	if (typeof data.costUsd === "number") return data.costUsd;
+	if (typeof data.cost === "number") return data.cost;
+	return 0;
+}
+
+/** Update subagent state from the events `pi-subagents` emits on `pi.events`. */
 export function applySubagentEvent(state: SubagentState, event: string, payload: unknown): boolean {
 	const data = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
-	const id = typeof data.id === "string" ? data.id : typeof data.runId === "string" ? data.runId : undefined;
-	const action =
-		event === "task:subagent:lifecycle" && typeof data.state === "string"
-			? data.state
-			: event.includes(":")
-				? event.split(":").pop()
-				: event;
+	const ids = payloadIds(data);
+	let start = false;
+	let finish = false;
+	let addCost = false;
 
-	if (action === "created" || action === "started" || action === "running") {
-		if (id) {
-			if (state.activeIds.has(id)) return false;
-			state.activeIds.add(id);
-			return true;
-		}
-		state.anonymousActive += 1;
-		return true;
-	}
-
-	if (action === "completed" || action === "failed" || action === "stopped" || action === "aborted") {
-		if (id) return state.activeIds.delete(id);
-		if (state.anonymousActive > 0) {
-			state.anonymousActive -= 1;
-			return true;
-		}
+	if (event === "subagent:async-started") {
+		start = true;
+	} else if (event === "subagent:async-complete") {
+		finish = true;
+		addCost = true;
+	} else if (event === "subagent:process-terminal") {
+		finish = true;
+	} else if (event === "task:subagent:lifecycle") {
+		const status = data.status ?? data.state;
+		if (status === "started" || status === "running") start = true;
+		else if (status === "completed" || status === "failed" || status === "stopped" || status === "aborted") finish = true;
+	} else {
 		return false;
 	}
 
-	if (action === "usage") {
-		const cost =
-			typeof data.cost === "number"
-				? data.cost
-				: typeof (data.usage as { cost?: { total?: number } } | undefined)?.cost?.total === "number"
-					? (data.usage as { cost: { total: number } }).cost.total
-					: 0;
-		if (cost > 0) {
-			state.totalCost += cost;
-			return true;
+	let changed = false;
+	if (start && ids.length > 0) {
+		for (const id of ids) {
+			if (!state.activeIds.has(id)) {
+				state.activeIds.add(id);
+				changed = true;
+			}
+		}
+	} else if (finish) {
+		for (const id of ids) {
+			if (state.activeIds.delete(id)) changed = true;
 		}
 	}
-
-	return false;
+	if (addCost) {
+		const cost = payloadCost(data);
+		if (cost > 0) {
+			state.totalCost += cost;
+			changed = true;
+		}
+	}
+	return changed;
 }
 
 export function formatTokens(count: number): string {
 	if (count < 1000) return String(Math.round(count));
-	if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
-	if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
-	if (count < 10_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-	return `${Math.round(count / 1_000_000)}M`;
+	if (count < 1_000_000) {
+		const k = count / 1000;
+		if (k < 9.95) return `${k.toFixed(1)}k`;
+		const rounded = Math.round(k);
+		return rounded >= 1000 ? "1.0M" : `${rounded}k`;
+	}
+	const m = count / 1_000_000;
+	if (m < 9.95) return `${m.toFixed(1)}M`;
+	const rounded = Math.round(m);
+	return rounded >= 1000 ? `${(count / 1_000_000_000).toFixed(1)}B` : `${rounded}M`;
 }
 
 export function formatCost(cost: number): string {
@@ -266,8 +284,7 @@ export function buildSegments(ids: readonly SegmentId[], input: SegmentInput): R
 			}
 			case "extension_statuses": {
 				const parts: string[] = [];
-				for (const [key, val] of input.extensionStatuses) {
-					if (input.hideSubagentStatusKey && key === "subagents") continue;
+				for (const [, val] of input.extensionStatuses) {
 					const clean = sanitize(val);
 					if (clean) parts.push(clean);
 				}

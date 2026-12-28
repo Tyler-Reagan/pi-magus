@@ -42,11 +42,9 @@ import {
 
 const WIDGET_KEY = "magus-powerline";
 const SUBAGENT_EVENTS = [
-	"subagents:created",
-	"subagents:started",
-	"subagents:completed",
-	"subagents:failed",
-	"subagents:usage",
+	"subagent:async-started",
+	"subagent:async-complete",
+	"subagent:process-terminal",
 	"task:subagent:lifecycle",
 ] as const;
 
@@ -101,6 +99,7 @@ export default function (pi: ExtensionAPI) {
 	let gitDirty: GitDirty | undefined;
 	let gitRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 	let gitRefreshInFlight = false;
+	let gitRefreshPending = false;
 	let subagents = createSubagentState();
 
 	let usageCache: { key: string; totals: UsageTotals } | undefined;
@@ -132,16 +131,30 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	async function refreshGitStatus(): Promise<void> {
-		if (gitRefreshInFlight || !config.enabled || !config.gitStatus || !activeCtx) return;
+		if (!config.enabled || !config.gitStatus || !activeCtx) {
+			gitRefreshPending = false;
+			return;
+		}
+		if (gitRefreshInFlight) {
+			gitRefreshPending = true;
+			return;
+		}
 		gitRefreshInFlight = true;
+		const cwd = activeCtx.cwd;
 		try {
-			const res = await pi.exec("git", ["status", "--porcelain"]);
-			gitDirty = res.code === 0 ? parseGitPorcelain(res.stdout) : undefined;
-			requestRender();
+			const res = await pi.exec("git", ["status", "--porcelain"], { cwd });
+			if (activeCtx?.cwd === cwd) {
+				gitDirty = res.code === 0 ? parseGitPorcelain(res.stdout) : undefined;
+				requestRender();
+			}
 		} catch {
 			gitDirty = undefined;
 		} finally {
 			gitRefreshInFlight = false;
+			if (gitRefreshPending) {
+				gitRefreshPending = false;
+				void refreshGitStatus();
+			}
 		}
 	}
 
@@ -166,7 +179,6 @@ export default function (pi: ExtensionAPI) {
 			subagents,
 			extensionStatuses: footerData.getExtensionStatuses(),
 			compactPath: config.preset !== "full",
-			hideSubagentStatusKey: segmentIds.includes("subagents"),
 		});
 
 		const line = renderBar(segments, width, makeStyler(theme));
@@ -254,6 +266,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_shutdown", () => {
 		if (gitRefreshTimer) clearTimeout(gitRefreshTimer);
+		gitRefreshPending = false;
 		for (const unsub of unsubEvents) unsub();
 	});
 

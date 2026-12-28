@@ -74,18 +74,21 @@ test("parseGitPorcelain counts staged, dirty, and untracked files", () => {
 	assert.deepEqual(parseGitPorcelain(out), { staged: 2, dirty: 2, untracked: 2 });
 });
 
-test("applySubagentEvent tracks active ids, lifecycle states, and child cost", () => {
+test("applySubagentEvent follows pi-subagents event names, lifecycle status, and completion cost", () => {
 	const state = createSubagentState();
-	assert.equal(applySubagentEvent(state, "subagents:created", { id: "s1" }), true);
-	assert.equal(applySubagentEvent(state, "subagents:started", { id: "s1" }), false); // already tracked
-	assert.equal(applySubagentEvent(state, "task:subagent:lifecycle", { runId: "s2", state: "running" }), true);
+	assert.equal(applySubagentEvent(state, "subagent:async-started", { id: "run-1", agents: ["worker"] }), true);
+	assert.equal(applySubagentEvent(state, "subagent:async-started", { id: "run-1" }), false); // already tracked
+	assert.equal(applySubagentEvent(state, "task:subagent:lifecycle", { id: "fg-1", status: "started", agent: "worker", mode: "foreground" }), true);
 	assert.equal(activeSubagentCount(state), 2);
 
-	assert.equal(applySubagentEvent(state, "subagents:usage", { cost: 0.015 }), true);
-	assert.equal(applySubagentEvent(state, "subagents:completed", { id: "s1" }), true);
-	assert.equal(applySubagentEvent(state, "task:subagent:lifecycle", { runId: "s2", state: "failed" }), true);
+	assert.equal(applySubagentEvent(state, "task:subagent:lifecycle", { id: "fg-1", status: "completed" }), true);
+	assert.equal(applySubagentEvent(state, "subagent:async-complete", { id: "run-1", runId: "run-1", totalCost: { costUsd: 0.015 } }), true);
 	assert.equal(activeSubagentCount(state), 0);
 	assert.equal(state.totalCost, 0.015);
+
+	assert.equal(applySubagentEvent(state, "subagent:async-started", { id: "run-2" }), true);
+	assert.equal(applySubagentEvent(state, "subagent:process-terminal", { runId: "run-2" }), true);
+	assert.equal(activeSubagentCount(state), 0);
 });
 
 test("sumSessionUsage sums assistant, toolResult, usage, and compaction entries", () => {
@@ -101,9 +104,9 @@ test("sumSessionUsage sums assistant, toolResult, usage, and compaction entries"
 	assert.ok(Math.abs(totals.cost - 0.035) < 1e-9);
 });
 
-test("buildSegments deduplicates subagents status key and color-codes context thresholds", () => {
+test("buildSegments renders every extension status and color-codes context thresholds", () => {
 	const subagents = createSubagentState();
-	applySubagentEvent(subagents, "subagents:started", { id: "a" });
+	applySubagentEvent(subagents, "subagent:async-started", { id: "a" });
 
 	const segs = buildSegments(["model", "git", "subagents", "context_pct", "extension_statuses"], {
 		model: "claude-sonnet-4",
@@ -115,17 +118,16 @@ test("buildSegments deduplicates subagents status key and color-codes context th
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
 		subagents,
 		extensionStatuses: new Map([
-			["subagents", "agents x1"],
+			["subagent-slash", "running..."],
 			["ci", "tests ok"],
 		]),
-		hideSubagentStatusKey: true,
 	});
 
 	assert.equal(segs.find((s) => s.id === "git")?.tone, "warning");
 	assert.ok(segs.find((s) => s.id === "git")?.text.includes("+1!2"));
 	assert.equal(segs.find((s) => s.id === "context_pct")?.tone, "error");
 	assert.equal(segs.find((s) => s.id === "subagents")?.text, "󱜙 1");
-	assert.equal(segs.find((s) => s.id === "extension_statuses")?.text, "tests ok");
+	assert.equal(segs.find((s) => s.id === "extension_statuses")?.text, "running... · tests ok");
 });
 
 test("fitSegments and renderBar drop lowest-priority segments first for narrow Rex panes", () => {
@@ -154,6 +156,8 @@ test("formatting helpers stay compact", () => {
 	assert.equal(formatTokens(950), "950");
 	assert.equal(formatTokens(1500), "1.5k");
 	assert.equal(formatTokens(42_000), "42k");
+	assert.equal(formatTokens(999_999), "1.0M");
+	assert.equal(formatTokens(9_999_999), "10M");
 	assert.equal(formatCost(0.0025), "$0.0025");
 	assert.equal(formatCost(1.5), "$1.50");
 	assert.equal(formatPath("/Users/me/src/pi-magus", "/Users/me", true), "pi-magus");
