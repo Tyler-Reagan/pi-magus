@@ -4,6 +4,10 @@ Extensions and code for a custom UI for the pi / pi-bolt agent harness.
 
 ## Components
 
+### Startup header
+
+Replaces the startup TUI header with the star-surrounded, gradient `MAGUS` wordmark.
+
 ### `/branches`: improved tree view
 
 A session branch browser with a real hierarchy: branches fork under the branch
