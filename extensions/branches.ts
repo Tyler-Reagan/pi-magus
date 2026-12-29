@@ -145,7 +145,7 @@ function show(
 			let searchCounts = new Map<Branch, number>();
 
 			const search = new Input();
-			const rename = new Input();
+			const rename = new Input({ prompt: "" });
 			let typing = false;
 			let renaming = false;
 			let renameId: string | null = null;
@@ -298,7 +298,7 @@ function show(
 				render(width: number): string[] {
 					const frame = dialogFrame(theme, width);
 					const inner = frame.contentWidth;
-					const height = Math.max(1, popupMaxLines(tui, BRANCH_OVERLAY) - 6);
+					const height = Math.max(0, popupMaxLines(tui, BRANCH_OVERLAY) - 6);
 
 					let body: string[];
 					if (inner < NARROW) {
@@ -331,16 +331,28 @@ function show(
 						words.length > 0 ? "e end · / edit search · esc clear search" : `e end · / search · ${canRename ? "r rename · " : ""}esc close`;
 					search.focused = typing && !renaming;
 					rename.focused = renaming;
-					const help = renaming
-						? theme.fg("dim", fit("enter save · esc cancel · empty clears the name", inner))
-						: typing
-							? fit(search.render(inner)[0], inner)
-							: theme.fg("dim", fit(`↑↓ move · tab side · ${jump} · ${fold}${back}${hint}`, inner));
+					let help: string;
+					if (renaming) {
+						help = theme.fg("dim", fit("enter save · esc cancel · empty clears the name", inner));
+					} else if (typing) {
+						const hintText = " enter apply · esc cancel";
+						const hintWidth = visibleWidth(hintText);
+						const showHint = inner >= hintWidth + 12;
+						const inputWidth = showHint ? inner - hintWidth : inner;
+						const input = fit(search.render(inputWidth)[0] ?? "", inputWidth);
+						help = showHint ? input + theme.fg("dim", hintText) : input;
+					} else {
+						help = theme.fg("dim", fit(`↑↓ move · tab side · ${jump} · ${fold}${back}${hint}`, inner));
+					}
 					const title = renaming
 						? "Rename branch"
-						: words.length > 0
-							? `Search: ${words.join(" ")}`
-							: `Branches (${all.length})`;
+						: typing
+							? words.length > 0
+								? `Search: ${words.join(" ")}`
+								: "Search"
+							: words.length > 0
+								? `Search: ${words.join(" ")}`
+								: `Branches (${all.length})`;
 					return [
 						frame.top(),
 						frame.row(theme.fg("accent", theme.bold(title))),
@@ -425,7 +437,7 @@ function show(
 				},
 			};
 		},
-		{ overlayOptions: BRANCH_OVERLAY },
+		{ blocked: { kind: "question", message: "Branches" }, overlayOptions: BRANCH_OVERLAY },
 	);
 }
 

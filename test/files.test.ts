@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addMention, displayPath, mergeFiles, parseStatus, toolPaths } from "../lib/files.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { addMention, displayPath, fileIcon, mergeFiles, parseStatus, statusMeta, toolPaths } from "../lib/files.ts";
 
 test("parseStatus keeps the new path of a rename and the entries after it", () => {
 	const out = "R  new name.ts\0old.ts\0 D gone.ts\0M  staged.ts\0?? n.ts\0";
@@ -40,4 +41,40 @@ test("addMention separates from existing text and quotes spaces", () => {
 	assert.equal(addMention("", "a.ts"), "@a.ts ");
 	assert.equal(addMention("see", "my doc.pdf"), 'see @"my doc.pdf" ');
 	assert.equal(addMention("see ", "a.ts"), "see @a.ts ");
+});
+
+test("statusMeta maps porcelain states to a badge letter, label, icon and color", () => {
+	assert.equal(statusMeta(undefined), undefined);
+	assert.equal(statusMeta("  "), undefined);
+	assert.equal(statusMeta("!!"), undefined);
+	const cases: Array<[string, string, string, string]> = [
+		[" M", "M", "modified", "warning"],
+		["MM", "M", "modified", "warning"],
+		["M ", "M", "modified", "warning"],
+		["A ", "A", "added", "success"],
+		["AM", "A", "added", "success"],
+		[" D", "D", "deleted", "error"],
+		["D ", "D", "deleted", "error"],
+		["R ", "R", "renamed", "accent"],
+		["C ", "R", "renamed", "accent"],
+		["??", "?", "untracked", "muted"],
+		["UU", "!", "conflict", "warning"],
+		["UD", "!", "conflict", "warning"],
+	];
+	for (const [status, letter, label, color] of cases) {
+		const meta = statusMeta(status)!;
+		assert.equal(meta.letter, letter);
+		assert.equal(meta.label, label);
+		assert.equal(meta.color, color);
+		assert.ok(visibleWidth(meta.icon) > 0);
+	}
+});
+
+test("fileIcon stays empty without Nerd Fonts and maps file types when enabled", () => {
+	assert.equal(fileIcon("src/a.ts", false), "");
+	assert.equal(fileIcon("src/a.ts", true), "\uF121");
+	assert.equal(fileIcon("README.md", true), "\uF15C");
+	assert.equal(fileIcon("img/pic.png", true), "\uF1C5");
+	assert.equal(fileIcon(".gitignore", true), "\uF013");
+	assert.equal(fileIcon("Makefile", true), "\uF016");
 });

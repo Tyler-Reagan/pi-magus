@@ -7,12 +7,12 @@
  * In the picker: enter views in leaf, Cmd+Shift+E edits, Cmd+Shift+R diffs, tab adds an @mention to the prompt.
  * Needs the `rex` and `leaf` CLIs and a pi pane run by Rex (REX_BLOCK).
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { fuzzyFilter, Input, matchesKey, SelectList, truncateToWidth, type KeyId } from "@earendil-works/pi-tui";
-import { existsSync, statSync } from "node:fs";
-import { resolve } from "node:path";
-import { dialogFrame, popupDialog, popupMaxLines } from "../lib/dialog.ts";
-import { addMention, displayPath, mergeFiles, parseStatus, toolPaths } from "../lib/files.ts";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { fuzzyFilter, Input, matchesKey, truncateToWidth, visibleWidth, type KeyId } from "@earendil-works/pi-tui";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { dialogFrame, popupDialog, popupMaxLines, scrollStart, wrapHints } from "../lib/dialog.ts";
+import { addMention, displayPath, fileIcon, mergeFiles, parseStatus, statusMeta, toolPaths } from "../lib/files.ts";
 import type { FileItem } from "../lib/files.ts";
 import { completePaths, openInEditor, openSplit, parseTarget } from "../lib/rex-edit.ts";
 import { formatShortcut, getShortcut } from "../lib/shortcuts.ts";
@@ -21,6 +21,21 @@ type Action = "view" | "edit" | "diff" | "mention";
 type Pick = { action: Action; file: FileItem };
 
 const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+
+/** `magus.files.icons` from project settings, then user settings; off by default. */
+function useNerdIcons(cwd: string): boolean {
+	let enabled = false;
+	for (const file of [join(getAgentDir(), "settings.json"), join(cwd, ".pi", "settings.json")]) {
+		try {
+			const value = (JSON.parse(readFileSync(file, "utf8")) as { magus?: { files?: { icons?: unknown } } })?.magus
+				?.files?.icons;
+			if (typeof value === "boolean") enabled = value;
+		} catch {
+			// Missing or invalid settings files just keep the previous value.
+		}
+	}
+	return enabled;
+}
 
 export default function (pi: ExtensionAPI) {
 	const openKey = getShortcut("files.open") as KeyId;
@@ -44,57 +59,135 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function pick(ctx: ExtensionContext, files: FileItem[]): Promise<Pick | undefined> {
-		const byPath = new Map(files.map((f) => [f.path, f]));
-		const items = files.map((f) => ({
-			value: f.path,
-			label: `${f.status ?? "  "} ${displayPath(f.path, ctx.cwd)}`,
-		}));
-		return popupDialog<Pick | undefined>(ctx, (tui, theme, _keys, done) => {
-			const search = new Input();
-			search.focused = true;
-			// 8 chrome rows + one SelectList scroll-info row; leave the rest for items
-			const maxVisible = Math.max(3, Math.min(12, popupMaxLines(tui) - 9));
-			let list: SelectList;
-			const choose = (action: Action) => {
-				const file = byPath.get(list.getSelectedItem()?.value ?? "");
-				if (file) done({ action, file });
-			};
-			const filter = () => {
-				list = new SelectList(fuzzyFilter(items, search.getValue(), (i) => i.label), maxVisible, {
-					selectedPrefix: (s) => theme.fg("accent", s),
-					selectedText: (s) => theme.fg("accent", s),
-					description: (s) => theme.fg("muted", s),
-					scrollInfo: (s) => theme.fg("dim", s),
-					noMatch: (s) => theme.fg("warning", s),
-				});
-				list.onSelect = () => choose("view");
-				list.onCancel = () => done(undefined);
-			};
-			filter();
-			const help = `enter view · ${formatShortcut(editKey)} edit · ${formatShortcut(diffKey)} diff · tab @mention · esc close`;
-			return {
-				render: (width: number) => {
-					const frame = dialogFrame(theme, width);
-					const lines = [frame.top(), frame.row(theme.fg("accent", `Files (${files.length})`)), frame.divider()];
-					for (const line of search.render(frame.contentWidth)) lines.push(frame.row(line));
-					lines.push(frame.divider());
-					for (const line of list.render(frame.contentWidth)) lines.push(frame.row(line));
-					lines.push(frame.divider(), frame.row(theme.fg("dim", help)), frame.bottom());
-					return lines.map((line) => truncateToWidth(line, width));
-				},
-				invalidate: () => list.invalidate(),
-				handleInput(data: string) {
-					if (matchesKey(data, editKey)) return choose("edit");
-					if (matchesKey(data, diffKey)) return choose("diff");
-					if (matchesKey(data, "tab")) return choose("mention");
-					const before = search.getValue();
-					list.handleInput(data); // acts only on its own keys: move, enter, esc
-					search.handleInput(data);
-					if (search.getValue() !== before) filter();
-					tui.requestRender();
-				},
-			};
-		});
+		const showIcons = useNerdIcons(ctx.cwd);
+		const changed = files.filter((file) => statusMeta(file.status)).length;
+		const hasStatus = changed > 0;
+		const statusCol = hasStatus ? (showIcons ? 3 : 2) : 0;
+		const iconCol = showIcons ? 2 : 0;
+		const leadCol = 2 + statusCol + iconCol;
+		const matchText = (file: FileItem) => `${displayPath(file.path, ctx.cwd)} ${statusMeta(file.status)?.label ?? ""}`;
+		const hints = [
+			"↑↓ move",
+			"enter view",
+			`${formatShortcut(editKey)} edit`,
+			`${formatShortcut(diffKey)} diff`,
+			"tab @mention",
+			"esc close",
+		];
+		return popupDialog<Pick | undefined>(
+			ctx,
+			(tui, theme, keys, done) => {
+				const search = new Input();
+				search.focused = true;
+				let filtered: FileItem[] = [];
+				let selected = 0;
+				let pageRows = 10;
+				let closed = false;
+				const finish = (pick: Pick | undefined) => {
+					if (closed) return;
+					closed = true;
+					done(pick);
+				};
+				const choose = (action: Action) => {
+					const file = filtered[selected];
+					if (file) finish({ action, file });
+				};
+				const refilter = () => {
+					filtered = fuzzyFilter(files, search.getValue(), matchText);
+					selected = 0;
+				};
+				refilter();
+				return {
+					render: (width: number) => {
+						const frame = dialogFrame(theme, width);
+						const maxLines = popupMaxLines(tui);
+						const title = changed
+							? `Files (${files.length} · ${changed} changed)`
+							: `Files (${files.length})`;
+						const header = [
+							frame.top(),
+							frame.row(theme.fg("accent", title)),
+							frame.divider(),
+							...search.render(frame.contentWidth).map((line) => frame.row(line)),
+							frame.divider(),
+						];
+						// Keep one list row visible; wrap hints instead of clipping them mid-hint.
+						const maxHelp = Math.max(0, maxLines - header.length - 3);
+						const helpLines = wrapHints(hints, frame.contentWidth).slice(0, maxHelp);
+						const footer = [
+							frame.divider(),
+							...helpLines.map((line) => frame.row(theme.fg("dim", line))),
+							frame.bottom(),
+						];
+						const room = Math.max(0, maxLines - header.length - footer.length);
+						const body: string[] = [];
+						if (room > 0) {
+							if (filtered.length === 0) {
+								body.push(frame.row(theme.fg("muted", "No matching files.")));
+							} else {
+								const showScroll = filtered.length > room && room >= 2;
+								const visible = Math.max(1, room - (showScroll ? 1 : 0));
+								pageRows = visible;
+								const start = scrollStart(selected, filtered.length, visible);
+								for (let i = start; i < Math.min(filtered.length, start + visible); i++) {
+									const file = filtered[i]!;
+									const isSelected = i === selected;
+									const meta = statusMeta(file.status);
+									const arrow = isSelected ? theme.fg("accent", theme.bold("› ")) : "  ";
+									const badgeText = meta ? `${showIcons ? meta.icon : ""}${meta.letter}` : "";
+									const badge =
+										statusCol === 0
+											? ""
+											: meta
+												? theme.fg(meta.color, badgeText) + " ".repeat(statusCol - (showIcons ? 2 : 1))
+												: " ".repeat(statusCol);
+									const icon = showIcons ? theme.fg("muted", fileIcon(file.path, true)) + " " : "";
+									const label = truncateToWidth(
+										displayPath(file.path, ctx.cwd),
+										Math.max(1, frame.contentWidth - leadCol),
+										"…",
+									);
+									const shown = isSelected ? theme.fg("accent", theme.bold(label)) : label;
+									const pad = " ".repeat(Math.max(0, frame.contentWidth - leadCol - visibleWidth(label)));
+									const line = arrow + badge + icon + shown + pad;
+									body.push(frame.row(isSelected ? theme.bg("selectedBg", line) : line));
+								}
+								if (showScroll) {
+									body.push(frame.row(theme.fg("dim", `(${selected + 1}/${filtered.length})`), 1));
+								}
+							}
+						}
+						return [...header, ...body, ...footer].map((line) => truncateToWidth(line, width));
+					},
+					invalidate: () => search.invalidate(),
+					handleInput(data: string) {
+						if (closed) return;
+						if (matchesKey(data, editKey)) return choose("edit");
+						if (matchesKey(data, diffKey)) return choose("diff");
+						if (matchesKey(data, "tab")) return choose("mention");
+						if (keys.matches(data, "tui.select.cancel")) return finish(undefined);
+						if (filtered.length > 0) {
+							if (keys.matches(data, "tui.select.up")) selected = Math.max(0, selected - 1);
+							else if (keys.matches(data, "tui.select.down"))
+								selected = Math.min(filtered.length - 1, selected + 1);
+							else if (keys.matches(data, "tui.select.pageUp"))
+								selected = Math.max(0, selected - pageRows);
+							else if (keys.matches(data, "tui.select.pageDown"))
+								selected = Math.min(filtered.length - 1, selected + pageRows);
+							else if (keys.matches(data, "tui.select.confirm")) {
+								choose("view");
+								return;
+							}
+						}
+						const before = search.getValue();
+						search.handleInput(data);
+						if (search.getValue() !== before) refilter();
+						tui.requestRender();
+					},
+				};
+			},
+			{ blocked: { kind: "question", message: "Files" } },
+		);
 	}
 
 	async function run({ action, file }: Pick, ctx: ExtensionContext) {

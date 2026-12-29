@@ -9,6 +9,8 @@ import {
 	POPUP_OVERLAY,
 	popupDialog,
 	popupMaxLines,
+	scrollStart,
+	wrapHints,
 	type DialogBlocked,
 	type DialogFactory,
 } from "../lib/dialog.ts";
@@ -94,6 +96,14 @@ test("dialogFrame.row keeps highlighted content and pads by visible width", () =
 	assert.equal(visibleWidth(line), 20);
 });
 
+test("scrollStart keeps the selected row inside the visible window", () => {
+	assert.equal(scrollStart(0, 10, 5), 0);
+	assert.equal(scrollStart(5, 10, 5), 3);
+	assert.equal(scrollStart(9, 10, 5), 5);
+	assert.equal(scrollStart(3, 3, 5), 0);
+	assert.equal(scrollStart(3, 10, 0), 0);
+});
+
 test("popupMaxLines matches pi-tui overlay height and margin clamps", () => {
 	const tui = (rows: number) => ({ terminal: { rows, columns: 80 } }) as unknown as TUI;
 	assert.equal(popupMaxLines(tui(24)), 19);
@@ -101,4 +111,16 @@ test("popupMaxLines matches pi-tui overlay height and margin clamps", () => {
 	assert.equal(popupMaxLines(tui(10)), 8);
 	assert.equal(popupMaxLines(tui(3)), 1);
 	assert.equal(popupMaxLines(tui(10), { maxHeight: 12, margin: 1 }), 8);
+});
+
+test("wrapHints breaks only between hints and stays within width", () => {
+	assert.deepEqual(wrapHints([], 20), []);
+	assert.deepEqual(wrapHints(["one", "two", "three"], 10), ["one · two", "three"]);
+	assert.deepEqual(wrapHints(["a", "b", "c"], 1), ["a", "b", "c"]);
+	const clipped = wrapHints(["verylonghint"], 4);
+	assert.equal(clipped.length, 1);
+	assert.ok(visibleWidth(clipped[0]!) <= 4);
+	for (const line of wrapHints(["↑↓ move", "enter view", "Cmd+Shift+E edit", "esc close"], 22)) {
+		assert.ok(visibleWidth(line) <= 22);
+	}
 });

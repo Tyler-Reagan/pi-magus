@@ -6,9 +6,9 @@
  * Changes apply after /reload.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, Input, matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { getKeybindings, Input, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Keybinding, KeyId } from "@earendil-works/pi-tui";
-import { dialogFrame, popupDialog, popupMaxLines } from "../lib/dialog.ts";
+import { dialogFrame, popupDialog, popupMaxLines, scrollStart } from "../lib/dialog.ts";
 import {
 	findConflicts,
 	formatShortcut,
@@ -41,7 +41,9 @@ function piBuiltins(): BuiltinBinding[] {
 function openDialog(ctx: ExtensionContext) {
 	if (ctx.mode !== "tui") return ctx.ui.notify("/shortcuts needs the terminal UI.", "error");
 
-	return popupDialog<void>(ctx, (tui, theme, _keys, done) => {
+	return popupDialog<void>(
+		ctx,
+		(tui, theme, keys, done) => {
 		let views = getShortcutViews();
 		let selected = 0;
 		let editing: ShortcutView | null = null;
@@ -133,47 +135,12 @@ function openDialog(ctx: ExtensionContext) {
 			},
 			render(width: number): string[] {
 				const frame = dialogFrame(theme, width);
-				const lines = [
-					frame.top(),
-					frame.row(theme.fg("accent", theme.bold("Pi shortcuts"))),
-					frame.row(theme.fg("dim", "Pi extensions only · Rex and macOS shortcuts live elsewhere")),
-					frame.divider(),
-				];
 				const header = [
 					frame.top(),
 					frame.row(theme.fg("accent", theme.bold("Pi shortcuts"))),
 					frame.row(theme.fg("dim", "Pi extensions only · Rex and macOS shortcuts live elsewhere")),
 					frame.divider(),
 				];
-				const body: string[] = [];
-				if (editing && input) {
-					body.push(frame.divider());
-					body.push(frame.row(theme.fg("accent", `Rebind: ${editing.label}`)));
-					for (const line of input.render(frame.contentWidth)) body.push(frame.row(line));
-					for (const conflict of conflicts) body.push(frame.row(theme.fg("warning", conflict), 1));
-					if (error) {
-						for (const wrapped of wrapRows(`Error: ${error}`, frame.contentWidth - 2)) {
-							body.push(frame.row(theme.fg("error", wrapped), 1));
-						}
-					}
-				} else {
-					const keyWidth = Math.max(12, ...views.map((view) => formatShortcut(view.key).length));
-					views.forEach((view, index) => {
-						const isSelected = index === selected;
-						const prefix = isSelected ? "› " : "  ";
-						const row = `${prefix}${formatShortcut(view.key).padEnd(keyWidth)}  ${view.label}`;
-						const colored = isSelected ? theme.fg("accent", theme.bold(row)) : row;
-						body.push(frame.row(isSelected ? theme.bg("selectedBg", colored) : colored));
-					});
-					if (views.length === 0) body.push(frame.row(theme.fg("muted", "No extension shortcuts found.")));
-					if (notice) body.push(frame.row(theme.fg("success", notice)));
-					body.push(frame.divider(), frame.row(theme.fg("dim", "Fixed contextual keys")));
-					for (const row of FIXED_ROWS) {
-						for (const wrapped of wrapRows(row, frame.contentWidth - 2)) {
-							body.push(frame.row(theme.fg("dim", wrapped), 1));
-						}
-					}
-				}
 				const help = editing
 					? confirming
 						? "Conflict — Enter save anyway · Esc back · type to change"
@@ -181,30 +148,69 @@ function openDialog(ctx: ExtensionContext) {
 					: "↑↓ move · Enter rebind · Esc close";
 				const footer = [frame.divider(), frame.row(theme.fg("dim", help)), frame.bottom()];
 				const maxBody = Math.max(0, popupMaxLines(tui) - header.length - footer.length);
+				const body: string[] = [];
+				if (editing && input) {
+					body.push(frame.divider());
+					body.push(frame.row(theme.fg("accent", `Rebind: ${editing.label}`)));
+					for (const line of input.render(frame.contentWidth)) body.push(frame.row(line));
+					if (conflicts.length > 0) {
+						const warning =
+							conflicts.length === 1 ? conflicts[0]! : `${conflicts[0]} (+${conflicts.length - 1} more)`;
+						body.push(frame.row(theme.fg("warning", warning), 1));
+					}
+					if (error) {
+						for (const wrapped of wrapRows(`Error: ${error}`, frame.contentWidth - 2)) {
+							body.push(frame.row(theme.fg("error", wrapped), 1));
+						}
+					}
+				} else {
+					const noticeLines = notice ? wrapRows(notice, frame.contentWidth - 2).slice(0, 2) : [];
+					const fixed: string[] = [frame.divider(), frame.row(theme.fg("dim", "Fixed contextual keys"))];
+					for (const fixedRow of FIXED_ROWS) {
+						for (const wrapped of wrapRows(fixedRow, frame.contentWidth - 2)) {
+							fixed.push(frame.row(theme.fg("dim", wrapped), 1));
+						}
+					}
+					const listBudget = maxBody > 0 ? Math.max(1, maxBody - noticeLines.length - fixed.length) : 0;
+					const keyWidth = Math.max(12, ...views.map((view) => visibleWidth(formatShortcut(view.key))));
+					if (views.length === 0) {
+						body.push(frame.row(theme.fg("muted", "No extension shortcuts found.")));
+					} else {
+						const start = scrollStart(selected, views.length, listBudget || 1);
+						for (const [index, view] of views.slice(start, start + listBudget).entries()) {
+							const isSelected = start + index === selected;
+							const keyText = formatShortcut(view.key);
+							const pad = " ".repeat(Math.max(0, keyWidth - visibleWidth(keyText)));
+							const raw = `${isSelected ? "› " : "  "}${keyText}${pad}  ${view.label}`;
+							const cut = truncateToWidth(raw, frame.contentWidth, "…");
+							const row = cut + " ".repeat(Math.max(0, frame.contentWidth - visibleWidth(cut)));
+							const colored = isSelected ? theme.fg("accent", theme.bold(row)) : row;
+							body.push(frame.row(isSelected ? theme.bg("selectedBg", colored) : colored));
+						}
+					}
+					for (const line of noticeLines) body.push(frame.row(theme.fg("success", line), 1));
+					body.push(...fixed);
+				}
 				return [...header, ...body.slice(0, maxBody), ...footer].map((line) => truncateToWidth(line, width));
 			},
 			handleInput(data: string) {
-				if (matchesKey(data, "ctrl+c")) {
-					done();
-					return;
-				}
 				if (editing && input) {
 					if (confirming) {
-						if (matchesKey(data, "enter")) {
+						if (keys.matches(data, "tui.select.confirm")) {
 							submitEdit();
 							return tui.requestRender();
 						}
-						if (matchesKey(data, "escape")) {
+						if (keys.matches(data, "tui.select.cancel")) {
 							confirming = false;
 							return tui.requestRender();
 						}
 						confirming = false;
 					}
-					if (matchesKey(data, "escape")) {
+					if (keys.matches(data, "tui.select.cancel")) {
 						cancelEdit();
 						return tui.requestRender();
 					}
-					if (matchesKey(data, "enter")) {
+					if (keys.matches(data, "tui.select.confirm")) {
 						submitEdit();
 						return tui.requestRender();
 					}
@@ -214,21 +220,26 @@ function openDialog(ctx: ExtensionContext) {
 					return tui.requestRender();
 				}
 
-				if (matchesKey(data, "escape")) {
+				if (keys.matches(data, "tui.select.cancel")) {
 					done();
 					return;
 				}
 				if (views.length === 0) return;
-				if (matchesKey(data, "up") || data === "k") selected = Math.max(0, selected - 1);
-				else if (matchesKey(data, "down") || data === "j")
+				if (keys.matches(data, "tui.select.up") || data === "k") selected = Math.max(0, selected - 1);
+				else if (keys.matches(data, "tui.select.down") || data === "j")
 					selected = Math.min(views.length - 1, selected + 1);
-				else if (matchesKey(data, "enter")) {
+				else if (keys.matches(data, "tui.select.pageUp")) selected = Math.max(0, selected - 10);
+				else if (keys.matches(data, "tui.select.pageDown"))
+					selected = Math.min(views.length - 1, selected + 10);
+				else if (keys.matches(data, "tui.select.confirm")) {
 					startEdit(views[selected]!);
 				}
 				tui.requestRender();
 			},
 		};
-	});
+	},
+		{ blocked: { kind: "question", message: "Shortcuts" } },
+	);
 }
 
 export default function (pi: ExtensionAPI) {

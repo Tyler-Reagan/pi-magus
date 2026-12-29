@@ -54,6 +54,30 @@ export function popupMaxLines(tui: TUI, options: OverlayOptions = POPUP_OVERLAY)
 	return Math.max(1, Math.min(cap, rows - margin * 2));
 }
 
+/** First index of a `visible`-row window that keeps `selected` on screen. */
+export function scrollStart(selected: number, count: number, visible: number): number {
+	if (visible <= 0 || count <= visible) return 0;
+	return Math.max(0, Math.min(count - visible, selected - Math.floor(visible / 2)));
+}
+
+/** Pack hint labels into rows that fit `width`, breaking only between hints. */
+export function wrapHints(hints: readonly string[], width: number): string[] {
+	const max = Math.max(1, width);
+	const lines: string[] = [];
+	let line = "";
+	for (const hint of hints) {
+		const next = line ? `${line} · ${hint}` : hint;
+		if (line && visibleWidth(next) > max) {
+			lines.push(truncateToWidth(line, max, "…"));
+			line = hint;
+		} else {
+			line = next;
+		}
+	}
+	if (line) lines.push(truncateToWidth(line, max, "…"));
+	return lines;
+}
+
 export function inlineDialog<T>(
 	ctx: ExtensionContext,
 	factory: DialogFactory<T>,

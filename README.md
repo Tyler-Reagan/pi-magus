@@ -96,7 +96,15 @@ Opens a picker with changed files first, then files pi touched this session, the
 - `/files ~/Downloads/paper.pdf` views any file directly, including gitignored ones.
 
 ```
-enter view in leaf · Cmd+Shift+E edit · Cmd+Shift+R diff in leaf · tab add @file to the prompt · esc close
+↑↓ move · enter view · Cmd+Shift+E edit · Cmd+Shift+R diff · tab @mention · esc close
+```
+
+Changed files come first with a colored git badge (`M` modified, `A` added, `D` deleted, `R` renamed, `?` untracked, `!` conflict) and the title shows how many files changed. The hint row wraps instead of clipping on narrow terminals.
+
+Nerd Font status and file-type icons are opt-in so terminals without a patched font stay readable. Enable them in `~/.pi/agent/settings.json` or `.pi/settings.json`:
+
+```json
+{ "magus": { "files": { "icons": true } } }
 ```
 
 For a deleted file, diff opens the whole working-tree diff.
