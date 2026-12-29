@@ -31,6 +31,12 @@ test("parseShortcut rejects unusable or malformed shortcuts", () => {
 	assert.equal(parseShortcut("ctrl+notakey").ok, false);
 });
 
+test("parseShortcut rejects prototype names but accepts control bindings", () => {
+	assert.equal(parseShortcut("constructor+f5").ok, false);
+	assert.equal(parseShortcut("__proto__+f5").ok, false);
+	assert.deepEqual(parseShortcut("ctrl+f5"), { ok: true, key: "ctrl+f5" });
+});
+
 test("reads existing web and todo configs and writes back preserving other settings", (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-magus-shortcuts-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));

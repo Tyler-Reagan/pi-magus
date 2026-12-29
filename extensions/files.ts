@@ -41,6 +41,10 @@ export default function (pi: ExtensionAPI) {
 	const openKey = getShortcut("files.open") as KeyId;
 	const editKey = getShortcut("files.edit") as KeyId;
 	const diffKey = getShortcut("files.diff") as KeyId;
+	let sessionCwd = process.cwd();
+	pi.on("session_start", (_event, ctx) => {
+		sessionCwd = ctx.cwd;
+	});
 
 	async function listFiles(ctx: ExtensionContext): Promise<FileItem[]> {
 		const touched = toolPaths(ctx.sessionManager.getBranch(), ctx.cwd).filter(isFile);
@@ -318,11 +322,11 @@ export default function (pi: ExtensionAPI) {
 		if (action === "diff") {
 			if (!file.status) return notify(`${name} has no changes to diff.`, "info");
 			// leaf rejects the path of a deleted file, so show the whole diff, which includes it
-			return openSplit(pi, "Diff", ["leaf", "diff", ...(exists ? [file.path] : [])], notify);
+			return openSplit(pi, ctx.cwd, "Diff", ["leaf", "diff", ...(exists ? [file.path] : [])], notify);
 		}
 		if (!exists) return notify(`${name} was deleted. Use ${formatShortcut(diffKey)} to see the diff.`, "info");
-		if (action === "edit") return openInEditor(pi, { path: file.path }, notify);
-		return openSplit(pi, "View", ["leaf", "open", file.path], notify);
+		if (action === "edit") return openInEditor(pi, ctx.cwd, { path: file.path }, notify);
+		return openSplit(pi, ctx.cwd, "View", ["leaf", "open", file.path], notify);
 	}
 
 	async function browse(ctx: ExtensionContext) {
@@ -336,7 +340,7 @@ export default function (pi: ExtensionAPI) {
 	pi.registerCommand("files", {
 		description: "Find a file to view, edit or diff in a Rex split (or view a path)",
 		getArgumentCompletions: (prefix) => {
-			const values = completePaths(prefix, process.cwd());
+			const values = completePaths(prefix, sessionCwd);
 			return values.length ? values.map((value) => ({ value, label: value })) : null;
 		},
 		handler: async (args, ctx) => {

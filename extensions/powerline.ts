@@ -48,7 +48,7 @@ const SUBAGENT_EVENTS = [
 	"task:subagent:lifecycle",
 ] as const;
 
-class RoundedEditor extends CustomEditor {
+export class RoundedEditor extends CustomEditor {
 	private lastBottomLine = "";
 
 	constructor(tui: TUI, theme: EditorTheme, keybindings: ConstructorParameters<typeof CustomEditor>[2], embedWorkingStatus: boolean) {

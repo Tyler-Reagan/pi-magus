@@ -27,19 +27,19 @@ export function splitArgs(block: string, cwd: string, editor: string, t: Target)
 }
 
 /** Run `cmd` in a pane beside pi. Reports failures through `notify`; true if the pane opened. */
-export async function openSplit(pi: ExtensionAPI, label: string, cmd: string[], notify: Notify): Promise<boolean> {
-	return runSplit(pi, (block) => rexSplit(block, process.cwd(), label, cmd), notify);
+export async function openSplit(pi: ExtensionAPI, cwd: string, label: string, cmd: string[], notify: Notify): Promise<boolean> {
+	return runSplit(pi, (block) => rexSplit(block, cwd, label, cmd), notify);
 }
 
 /** Open the file beside pi in $VISUAL, $EDITOR, or the first of vim, nvim, nano, vi on PATH. */
-export async function openInEditor(pi: ExtensionAPI, target: Target, notify: Notify): Promise<void> {
+export async function openInEditor(pi: ExtensionAPI, cwd: string, target: Target, notify: Notify): Promise<void> {
 	const editor =
 		process.env.VISUAL ||
 		process.env.EDITOR ||
 		(await pi.exec("sh", ["-c", "command -v vim nvim nano vi | head -n 1"])).stdout.trim();
 	if (!editor) return notify("No editor found. Set $EDITOR (or $VISUAL).", "error");
-	const opened = await runSplit(pi, (block) => splitArgs(block, process.cwd(), editor, target), notify);
-	if (opened) notify(`Opened ${relative(process.cwd(), target.path)} in ${editor}`, "info");
+	const opened = await runSplit(pi, (block) => splitArgs(block, cwd, editor, target), notify);
+	if (opened) notify(`Opened ${relative(cwd, target.path)} in ${editor}`, "info");
 }
 
 async function runSplit(pi: ExtensionAPI, args: (block: string) => string[], notify: Notify): Promise<boolean> {

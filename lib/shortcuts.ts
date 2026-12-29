@@ -112,8 +112,9 @@ function parseKey(raw: string, requireCombo: boolean): ParseResult {
 
 	const modifiers = new Set<string>();
 	for (const part of parts) {
-		const modifier = MODIFIER_ALIASES[part.toLowerCase()];
-		if (!modifier) return { ok: false, error: `Unsupported modifier: ${part}` };
+		const alias = part.toLowerCase();
+		if (!Object.hasOwn(MODIFIER_ALIASES, alias)) return { ok: false, error: `Unsupported modifier: ${part}` };
+		const modifier = MODIFIER_ALIASES[alias];
 		if (modifiers.has(modifier)) return { ok: false, error: `Duplicate modifier: ${part}` };
 		modifiers.add(modifier);
 	}

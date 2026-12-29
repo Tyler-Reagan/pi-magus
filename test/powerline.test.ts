@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { DEFAULT_CONFIG, loadConfig, resolveSegments } from "../lib/powerline/config.ts";
+import { visibleWidth, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
+import { RoundedEditor } from "../extensions/powerline.ts";
+import { DEFAULT_CONFIG, isPresetName, loadConfig, PRESETS, resolveSegments } from "../lib/powerline/config.ts";
 import { fitSegments, renderBar } from "../lib/powerline/layout.ts";
 import {
 	activeSubagentCount,
@@ -67,6 +68,58 @@ test("loadConfig falls back to defaults on missing or invalid JSON", () => {
 	const root = mkdtempSync(join(tmpdir(), "magus-pl-bad-"));
 	writeFileSync(join(root, "settings.json"), "{not-json");
 	assert.deepEqual(loadConfig(root, root), DEFAULT_CONFIG);
+});
+
+test("preset validation rejects inherited names and full and nerd share segments", () => {
+	assert.equal(isPresetName("toString"), false);
+	assert.equal(isPresetName("constructor"), false);
+	assert.strictEqual(PRESETS.full, PRESETS.nerd);
+
+	const root = mkdtempSync(join(tmpdir(), "magus-pl-preset-"));
+	for (const preset of ["toString", "constructor"]) {
+		writeFileSync(join(root, "settings.json"), JSON.stringify({ magus: { powerline: { preset } } }));
+		assert.equal(loadConfig(root, root).preset, DEFAULT_CONFIG.preset);
+	}
+});
+
+function makeRoundedEditor(rows = 12): RoundedEditor {
+	const tui = { terminal: { rows }, requestRender() {} } as unknown as TUI;
+	const identity = (text: string) => text;
+	const theme: EditorTheme = {
+		borderColor: identity,
+		selectList: {
+			selectedPrefix: identity,
+			selectedText: identity,
+			description: identity,
+			scrollInfo: identity,
+			noMatch: identity,
+		},
+	};
+	return new RoundedEditor(tui, theme, { matches: () => false } as never, false);
+}
+
+function assertRoundedEditorLines(lines: readonly string[], width: number): void {
+	assert.ok(lines[0]?.startsWith("╭") && lines[0]?.endsWith("╮"));
+	assert.ok(lines.some((line) => line.startsWith("╰") && line.endsWith("╯")));
+	for (const line of lines) assert.equal(visibleWidth(line), width, JSON.stringify(line));
+}
+
+test("RoundedEditor keeps rounded borders and all lines at the requested width", async () => {
+	const narrowLines = makeRoundedEditor().render(6);
+	assertRoundedEditorLines(narrowLines, 6);
+
+	const editor = makeRoundedEditor();
+	editor.setAutocompleteProvider({
+		getSuggestions: async () => ({ items: [{ value: "/hello", label: "/hello" }], prefix: "/h" }),
+		applyCompletion: (lines, cursorLine, cursorCol) => ({ lines, cursorLine, cursorCol }),
+	});
+	editor.setText("/");
+	editor.handleInput("h");
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	const autocompleteLines = editor.render(12);
+	assert.ok(autocompleteLines.length > narrowLines.length);
+	assertRoundedEditorLines(autocompleteLines, 12);
 });
 
 test("parseGitPorcelain counts staged, dirty, and untracked files", () => {
