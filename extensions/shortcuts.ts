@@ -17,14 +17,38 @@ import {
 	parseShortcut,
 	setShortcut,
 	type BuiltinBinding,
+	type ShortcutId,
 	type ShortcutView,
 } from "../lib/shortcuts.ts";
 
-const FIXED_ROWS = [
-	"Files picker: Enter view · Tab add @mention · Esc close · ↑/↓ move",
-	"Branches: ↑↓/j/k move · Tab/←→ switch side · Enter jump · Space fold · / search · r rename · b back · e end · Esc close",
-	"/edit and /files prompts: Tab completes paths · Enter submits",
+type ShortcutSection = { name: string; shortcuts: ShortcutId[] };
+
+const SECTIONS: readonly ShortcutSection[] = [
+	{ name: "Shortcuts", shortcuts: ["help.open"] },
+	{ name: "Files", shortcuts: ["files.open", "files.edit", "files.diff"] },
+	{ name: "Editor", shortcuts: ["edit.open"] },
+	{ name: "Web search", shortcuts: ["websearch.curate", "websearch.activity"] },
+	{ name: "Todo", shortcuts: ["todo.collapse"] },
 ];
+
+/** Keep the list ordered by section so navigation and rendering share one order. */
+function orderedViews(views: ShortcutView[]): ShortcutView[] {
+	const byId = new Map(views.map((view) => [view.id, view]));
+	const used = new Set<string>();
+	const ordered: ShortcutView[] = [];
+	for (const section of SECTIONS) {
+		for (const id of section.shortcuts) {
+			const view = byId.get(id);
+			if (!view || used.has(id)) continue;
+			used.add(id);
+			ordered.push(view);
+		}
+	}
+	for (const view of views) {
+		if (!used.has(view.id)) ordered.push(view);
+	}
+	return ordered;
+}
 
 function piBuiltins(): BuiltinBinding[] {
 	const kb = getKeybindings();
@@ -44,7 +68,7 @@ function openDialog(ctx: ExtensionContext) {
 	return popupDialog<void>(
 		ctx,
 		(tui, theme, keys, done) => {
-		let views = getShortcutViews();
+		let views = orderedViews(getShortcutViews());
 		let selected = 0;
 		let editing: ShortcutView | null = null;
 		let input: Input | null = null;
@@ -87,7 +111,8 @@ function openDialog(ctx: ExtensionContext) {
 			try {
 				setShortcut(editing.id, key);
 				notice = `Saved ${editing.label}: ${formatShortcut(key)}. Run /reload to apply.`;
-				views = getShortcutViews();
+				views = orderedViews(getShortcutViews());
+				selected = Math.min(selected, Math.max(0, views.length - 1));
 				editing = null;
 				input = null;
 				conflicts = [];
@@ -164,32 +189,47 @@ function openDialog(ctx: ExtensionContext) {
 						}
 					}
 				} else {
-					const noticeLines = notice ? wrapRows(notice, frame.contentWidth - 2).slice(0, 2) : [];
-					const fixed: string[] = [frame.divider(), frame.row(theme.fg("dim", "Fixed contextual keys"))];
-					for (const fixedRow of FIXED_ROWS) {
-						for (const wrapped of wrapRows(fixedRow, frame.contentWidth - 2)) {
-							fixed.push(frame.row(theme.fg("dim", wrapped), 1));
-						}
-					}
-					const listBudget = maxBody > 0 ? Math.max(1, maxBody - noticeLines.length - fixed.length) : 0;
+					const noticeLines = notice
+						? wrapRows(notice, frame.contentWidth - 2)
+							.slice(0, 2)
+							.map((line) => frame.row(theme.fg("success", line), 1))
+						: [];
+					const listHeight = Math.max(0, maxBody - noticeLines.length);
 					const keyWidth = Math.max(12, ...views.map((view) => visibleWidth(formatShortcut(view.key))));
-					if (views.length === 0) {
-						body.push(frame.row(theme.fg("muted", "No extension shortcuts found.")));
-					} else {
-						const start = scrollStart(selected, views.length, listBudget || 1);
-						for (const [index, view] of views.slice(start, start + listBudget).entries()) {
-							const isSelected = start + index === selected;
+					const indexById = new Map(views.map((view, index) => [view.id, index]));
+					const covered = new Set<ShortcutId>();
+					const sections: ShortcutSection[] = SECTIONS.map((section) => ({ ...section }));
+					const extra = views.filter((view) => !SECTIONS.some((section) => section.shortcuts.includes(view.id)));
+					if (extra.length > 0) {
+						sections.push({ name: "Other", shortcuts: extra.map((view) => view.id) });
+					}
+					const lines: Array<{ line: string; isSelected?: boolean }> = [];
+					for (const section of sections) {
+						const sectionViews = section.shortcuts
+							.map((id) => views[indexById.get(id) ?? -1])
+							.filter((view): view is ShortcutView => !!view && !covered.has(view.id));
+						for (const view of sectionViews) covered.add(view.id);
+						if (sectionViews.length === 0) continue;
+						lines.push({ line: frame.row(theme.fg("accent", theme.bold(section.name))) });
+						for (const view of sectionViews) {
+							const index = indexById.get(view.id)!;
+							const isSelected = index === selected;
 							const keyText = formatShortcut(view.key);
 							const pad = " ".repeat(Math.max(0, keyWidth - visibleWidth(keyText)));
 							const raw = `${isSelected ? "› " : "  "}${keyText}${pad}  ${view.label}`;
 							const cut = truncateToWidth(raw, frame.contentWidth, "…");
 							const row = cut + " ".repeat(Math.max(0, frame.contentWidth - visibleWidth(cut)));
 							const colored = isSelected ? theme.fg("accent", theme.bold(row)) : row;
-							body.push(frame.row(isSelected ? theme.bg("selectedBg", colored) : colored));
+							lines.push({ line: frame.row(isSelected ? theme.bg("selectedBg", colored) : colored), isSelected });
 						}
 					}
-					for (const line of noticeLines) body.push(frame.row(theme.fg("success", line), 1));
-					body.push(...fixed);
+					if (views.length === 0) {
+						body.push(frame.row(theme.fg("muted", "No extension shortcuts found.")));
+					}
+					const selectedLine = lines.findIndex((entry) => entry.isSelected);
+					const start = scrollStart(Math.max(0, selectedLine), lines.length, listHeight);
+					const visible = lines.slice(start, start + listHeight).map((entry) => entry.line);
+					body.push(...noticeLines, ...visible);
 				}
 				return [...header, ...body.slice(0, maxBody), ...footer].map((line) => truncateToWidth(line, width));
 			},

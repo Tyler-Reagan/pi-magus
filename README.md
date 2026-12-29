@@ -113,7 +113,7 @@ Requires running inside Rex (`REX_BLOCK`), with the `rex` and `leaf` CLIs on `PA
 
 ### `/shortcuts`: shortcut help and rebinding
 
-`Cmd+Shift+H` or `/shortcuts` opens a popup listing the Pi extension shortcuts and fixed contextual keys up front (not Rex or macOS shortcuts). Select a shortcut and press Enter to rebind it; empty input resets to the default. Conflicting keys are flagged live; pressing Enter once warns and a second Enter saves anyway. Changes are saved to each shortcut's config file (`~/.pi/agent/pi-magus-shortcuts.json`, `web-search.json`, or `rpiv-todo/config.json`) and apply after `/reload`.
+`Cmd+Shift+H` or `/shortcuts` opens a popup listing Pi extension shortcuts grouped by extension (not Rex or macOS shortcuts). Select a shortcut and press Enter to rebind it; empty input resets to the default. Conflicting keys are flagged live; pressing Enter once warns and a second Enter saves anyway. Changes are saved to each shortcut's config file (`~/.pi/agent/pi-magus-shortcuts.json`, `web-search.json`, or `rpiv-todo/config.json`) and apply after `/reload`.
 
 ### `/fork-split`: fork the session into a Rex pane
 
