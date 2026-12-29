@@ -1,8 +1,10 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readdirSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 
 export type Target = { path: string; line?: number };
+export type Notify = (message: string, type: "info" | "error") => void;
 
 const expandHome = (p: string) => (p === "~" || p.startsWith("~/") ? homedir() + p.slice(1) : p);
 
@@ -22,6 +24,33 @@ export function splitArgs(block: string, cwd: string, editor: string, t: Target)
 	// "+N file" is understood by vim, nvim, nano, emacs and micro; other editors just open the file.
 	const goto = t.line ? [`+${t.line}`] : [];
 	return rexSplit(block, cwd, "Edit", [...editor.split(/\s+/).filter(Boolean), ...goto, t.path]);
+}
+
+/** Run `cmd` in a pane beside pi. Reports failures through `notify`; true if the pane opened. */
+export async function openSplit(pi: ExtensionAPI, label: string, cmd: string[], notify: Notify): Promise<boolean> {
+	return runSplit(pi, (block) => rexSplit(block, process.cwd(), label, cmd), notify);
+}
+
+/** Open the file beside pi in $VISUAL, $EDITOR, or the first of vim, nvim, nano, vi on PATH. */
+export async function openInEditor(pi: ExtensionAPI, target: Target, notify: Notify): Promise<void> {
+	const editor =
+		process.env.VISUAL ||
+		process.env.EDITOR ||
+		(await pi.exec("sh", ["-c", "command -v vim nvim nano vi | head -n 1"])).stdout.trim();
+	if (!editor) return notify("No editor found. Set $EDITOR (or $VISUAL).", "error");
+	const opened = await runSplit(pi, (block) => splitArgs(block, process.cwd(), editor, target), notify);
+	if (opened) notify(`Opened ${relative(process.cwd(), target.path)} in ${editor}`, "info");
+}
+
+async function runSplit(pi: ExtensionAPI, args: (block: string) => string[], notify: Notify): Promise<boolean> {
+	const block = process.env.REX_BLOCK;
+	if (!block) {
+		notify("Not running inside Rex (REX_BLOCK is not set).", "error");
+		return false;
+	}
+	const r = await pi.exec("rex", args(block));
+	if (r.code !== 0) notify(`rex split failed: ${(r.stderr || r.stdout).trim()}`, "error");
+	return r.code === 0;
 }
 
 /** Entries of the directory named by `prefix` (relative to cwd) that start with its last segment; dirs end in "/". */

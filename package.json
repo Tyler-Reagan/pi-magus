@@ -31,6 +31,7 @@
   "pi": {
     "extensions": [
       "./extensions/branches.ts",
+      "./extensions/files.ts",
       "./extensions/magus.ts",
       "./extensions/powerline.ts",
       "./extensions/rex-edit.ts",

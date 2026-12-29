@@ -68,6 +68,21 @@ Opens a file in `$VISUAL`/`$EDITOR` (falling back to the first of `vim`, `nvim`,
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
 
+### `/files`: find, view, edit and diff files in Rex
+
+Opens a picker with changed files first, then files pi touched this session, then the rest of the repo. Files open in a Rex split beside pi.
+
+- `/files` or `ctrl+shift+o` opens the picker. Type to filter.
+- `/files ~/Downloads/paper.pdf` views any file directly, including gitignored ones.
+
+```
+enter view in leaf · ctrl+shift+e edit · ctrl+d diff in leaf · tab add @file to the prompt · esc close
+```
+
+For a deleted file, diff opens the whole working-tree diff.
+
+Requires running inside Rex (`REX_BLOCK`), with the `rex` and `leaf` CLIs on `PATH`.
+
 ### `/fork-split`: fork the session into a Rex pane
 
 Forks the current session (`pi --fork`) into a new pi pane beside this one, so both can continue independently. `/fork-split <prompt>` starts the fork with that prompt.
