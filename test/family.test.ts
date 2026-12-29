@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { mergeEntries, relatedSessions } from "../lib/family.ts";
-import { allBranches, liesOn, readBranches, readTurns, rowsOf } from "../lib/tree.ts";
+import { readBranches, readTurns, rowsOf } from "../lib/tree.ts";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
 const message = (role: string, id: string, parentId: string | null, minute: number) => ({
@@ -80,17 +80,3 @@ test("messages after a label that a fork rewrote with its old date stay attached
 	assert.deepEqual(top.map((b) => b.turns.map((x) => x.entry.id)), [["u1", "u2"]]);
 });
 
-test("a fork whose every message lies on the branch you are on has not split off it", (t) => {
-	const { dir, path, save } = sessions(t);
-	const fork = [...base, user("u3", "a1", 5), reply("b1", "u3", 6)];
-	save("root", 0, undefined, base);
-	save("fork", 5, "root", fork);
-	save("sibling", 6, "root", [user("s1", "a1", 7)]);
-	save("other", 4, "root", [user("o1", "a1", 4)]);
-	const merged = mergeEntries(fork, relatedSessions(path("fork"), path("root"), dir));
-	const { roots, owner } = readTurns(merged);
-	const here = allBranches(readBranches(roots)).find((b) => b.turns.some((x) => x.entry.id === "u3"))!;
-	assert.ok(liesOn(owner, here, new Set(["u1", "a1"])), "root only has the shared history");
-	assert.ok(liesOn(owner, here, new Set(["u1", "s1"])), "a fork that continues the shared line is still on it");
-	assert.ok(!liesOn(owner, here, new Set(["u1", "o1"])), "a fork that went its own way is not");
-});

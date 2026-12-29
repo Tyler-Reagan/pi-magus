@@ -29,22 +29,20 @@ Sets a random wizard-themed working message on `turn_start` and resets it on `tu
 
 ### `/branches`: improved tree view
 
-A session branch browser with a real hierarchy: branches fork under the branch
-they split from and fold so long sessions stay readable.
+A session branch browser for the current session: branches split off the branch
+they branched from and fold so long sessions stay readable.
 
 - **Hierarchy**: nested branches are indented with tree connectors. Each row
   shows the branch's turn count and age (no token/cost stats). A `›` marker
   follows the selection; active and previous branches keep `●` / `↩` markers.
-- **Icons**: Nerd Font branch and fork icons are on by default. Disable them
-  with `{ "magus": { "branches": { "icons": false } } }` in
+- **Icons**: Nerd Font branch icons are on by default. Disable them with
+  `{ "magus": { "branches": { "icons": false } } }` in
   `~/.pi/agent/settings.json` or `.pi/settings.json`.
-- **Forked sessions**: `/fork`, `/clone` and `/fork-split` save forks as separate
-  session files. They appear in the same tree, and jumping to one switches to
-  its session. A fork shows up once you send a message in it. Branches from
-  other sessions can't be renamed from here. You're asked first if another
-  running pi has that session open.
-- **Fork provenance**: child branches show where and when they forked in the
-  preview header (parent branch, fork turn, age).
+- **Branches vs forks**: `/branches` shows branches inside the current session.
+  Forks made with `/fork`, `/clone` or `/fork-split` are separate session files
+  and a separate concept.
+- **Branch provenance**: child branches show where and when they branched from
+  their parent in the preview header (parent branch, turn, age).
 - **Collapse**: branches with children that are not on the active path are
   folded by default; `space` toggles the selected branch, and `←` / `→` fold
   it or step to its parent / first child.
