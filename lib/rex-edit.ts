@@ -15,8 +15,8 @@ export function parseTarget(arg: string, cwd: string): Target {
 }
 
 /** `rex split` argv that runs `cmd` in a pane to the right of `block`. */
-export function rexSplit(block: string, cwd: string, label: string, cmd: string[]): string[] {
-	return ["split", "-b", block, "--split=right", "--ratio", "50", "-c", cwd, "--label", label, "--json", "--", ...cmd];
+export function rexSplit(block: string, cwd: string, label: string, cmd: string[], split = "right"): string[] {
+	return ["split", "-b", block, `--split=${split}`, "--ratio", "50", "-c", cwd, "--label", label, "--json", "--", ...cmd];
 }
 
 /** `rex split` argv that opens the file in an editor pane beside `block`. */

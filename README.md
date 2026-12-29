@@ -33,7 +33,11 @@ A session branch browser with a real hierarchy: branches fork under the branch
 they split from and fold so long sessions stay readable.
 
 - **Hierarchy**: nested branches are indented with tree connectors. Each row
-  shows the branch's turn count and age (no token/cost stats).
+  shows the branch's turn count and age (no token/cost stats). A `›` marker
+  follows the selection; active and previous branches keep `●` / `↩` markers.
+- **Icons**: Nerd Font branch and fork icons are on by default. Disable them
+  with `{ "magus": { "branches": { "icons": false } } }` in
+  `~/.pi/agent/settings.json` or `.pi/settings.json`.
 - **Forked sessions**: `/fork`, `/clone` and `/fork-split` save forks as separate
   session files. They appear in the same tree, and jumping to one switches to
   its session. A fork shows up once you send a message in it. Branches from
@@ -42,7 +46,8 @@ they split from and fold so long sessions stay readable.
 - **Fork provenance**: child branches show where and when they forked in the
   preview header (parent branch, fork turn, age).
 - **Collapse**: branches with children that are not on the active path are
-  folded by default; `space` toggles the selected branch.
+  folded by default; `space` toggles the selected branch, and `←` / `→` fold
+  it or step to its parent / first child.
 - **Search**: `/` searches your messages and the agent's last replies across
   every branch. `esc` clears the search while keeping the selected match.
 - **Inline rename**: `r` turns the selected row into an input field. `enter`
@@ -53,8 +58,8 @@ they split from and fold so long sessions stay readable.
 ### Keys
 
 ```
-↑↓ move · tab/←→ switch side · enter jump there · space fold · / search
-r rename · b back · e end · esc close
+↑↓ move · tab preview/branches · ←→ fold/parent/first child · enter jump there
+space fold · / search · r rename · b back · e last message · esc close
 ```
 
 ### `/powerline`: status bar & rounded editor border
@@ -118,7 +123,9 @@ Requires running inside Rex (`REX_BLOCK`), with the `rex` and `leaf` CLIs on `PA
 
 ### `/fork-split`: fork the session into a Rex pane
 
-Forks the current session (`pi --fork`) into a new pi pane beside this one, so both can continue independently. `/fork-split <prompt>` starts the fork with that prompt.
+Forks the current session into a new pi pane beside this one, so both can continue independently. It asks where to fork from, with **Clone** selected: the whole session is copied and the fork continues after the latest reply, like `/clone`. Choosing one of your messages instead forks before it, like `/fork`: the new pane holds the history up to that message, without it.
+
+- `/fork-split d <prompt>` opens the pane below instead of to the right (`r`, `l` and `u` work too, as do the full words) and starts the fork with that prompt.
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`. The session needs at least one message.
 

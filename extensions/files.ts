@@ -8,10 +8,10 @@
  * Cmd+Shift+R diffs, tab adds an @mention to the prompt. Type to search the whole tree.
  * Needs the `rex` and `leaf` CLIs and a pi pane run by Rex (REX_BLOCK).
  */
-import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, Input, matchesKey, truncateToWidth, visibleWidth, type KeyId } from "@earendil-works/pi-tui";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { dialogFrame, popupDialog, popupMaxLines, scrollStart, wrapHints } from "../lib/dialog.ts";
 import {
 	addMention,
@@ -25,6 +25,7 @@ import {
 	toolPaths,
 } from "../lib/files.ts";
 import type { FileItem, FileTreeDir } from "../lib/files.ts";
+import { useNerdIcons } from "../lib/icons.ts";
 import { completePaths, openInEditor, openSplit, parseTarget } from "../lib/rex-edit.ts";
 import { formatShortcut, getShortcut } from "../lib/shortcuts.ts";
 
@@ -35,21 +36,6 @@ type Row =
 	| { kind: "file"; file: FileItem; depth: number; parentId: string };
 
 const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
-
-/** `magus.files.icons` from user settings, then project settings; on by default. */
-function useNerdIcons(cwd: string): boolean {
-	let enabled = true;
-	for (const file of [join(getAgentDir(), "settings.json"), join(cwd, ".pi", "settings.json")]) {
-		try {
-			const value = (JSON.parse(readFileSync(file, "utf8")) as { magus?: { files?: { icons?: unknown } } })?.magus
-				?.files?.icons;
-			if (typeof value === "boolean") enabled = value;
-		} catch {
-			// Missing or invalid settings files just keep the previous value.
-		}
-	}
-	return enabled;
-}
 
 export default function (pi: ExtensionAPI) {
 	const openKey = getShortcut("files.open") as KeyId;
@@ -73,7 +59,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function pick(ctx: ExtensionContext, files: FileItem[]): Promise<Pick | undefined> {
-		const showIcons = useNerdIcons(ctx.cwd);
+		const showIcons = useNerdIcons(ctx.cwd, "files");
 		const changed = files.filter((file) => statusMeta(file.status)).length;
 		const rootName = basename(ctx.cwd) || ctx.cwd;
 		const tree = buildFileTree(files, ctx.cwd);

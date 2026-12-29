@@ -2,7 +2,7 @@
  * /branches — a branch browser with a real hierarchy: branches fork under the
  * branch they split from, foldable so long sessions stay readable.
  *
- *   ↑↓ move · tab/←→ switch side · enter jump there · space fold · / search · r rename · b back · e end · esc close
+ *   ↑↓ move · tab switch side · ←→ fold/parent-child · enter jump there · space fold · / search · r rename · b back · e end · esc close
  *
  * Search covers your messages and the agent's last replies in every branch.
  * Clearing it with esc stays on the match you had selected, with the
@@ -25,10 +25,11 @@
 import { BorderedLoader, getAgentDir, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Input, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type OverlayOptions } from "@earendil-works/pi-tui";
 import { join } from "node:path";
-import { dialogFrame, POPUP_OVERLAY, popupDialog, popupMaxLines } from "../lib/dialog.ts";
+import { dialogFrame, POPUP_OVERLAY, popupDialog, popupMaxLines, wrapHints } from "../lib/dialog.ts";
 import { mergeEntries, relatedSessions } from "../lib/family.ts";
 import { isOpenElsewhere, markOpen } from "../lib/open-sessions.ts";
-import { allBranches, defaultCollapsed, readBranches, readTurns, rowsOf } from "../lib/tree.ts";
+import { allBranches, branchIcon, defaultCollapsed, liesOn, readBranches, readTurns, rowsOf } from "../lib/tree.ts";
+import { useNerdIcons } from "../lib/icons.ts";
 import type { Branch, Row, Turn } from "../lib/tree.ts";
 
 type Item = { id: string; turn: Turn; who: "you" | "pi"; text: string; label?: string };
@@ -123,9 +124,12 @@ function show(
 	active: Branch | undefined,
 	previous: Previous | undefined,
 	view: View,
+	/** Forks whose every message is on the active path: they have not split off it yet. */
+	inline: number,
 ) {
 	const all = allBranches(top);
 	const entries = family.entries;
+	const showIcons = useNerdIcons(ctx.cwd, "branches");
 	const name = (b: Branch) => family.label(b.id) ?? (textOf(b.turns[0].entry) || "(image)");
 
 	const previousBranch = previous ? all.find((b) => b.turns.includes(previous.turn)) : undefined;
@@ -215,22 +219,31 @@ function show(
 				const searching = words.length > 0;
 				const lines = rows.map((r, i) => {
 					const b = r.branch;
+					const selected = i === row && side === "left";
+					if (renaming && i === row) {
+						return theme.bg("selectedBg", fit(rename.render(width)[0] ?? "", width));
+					}
 					const count = searching ? `${searchCounts.get(b) ?? 0} found` : `${b.turns.length}`;
 					const info = ` ${count} · ${age(entries[b.latest].timestamp).padStart(3)}`;
 					const wasHere = previous && b.turns.includes(previous.turn);
+					const arrow = selected ? theme.fg("accent", theme.bold("› ")) : "  ";
 					const dot = b === active ? theme.fg("success", "● ") : wasHere ? theme.fg("warning", "↩ ") : "  ";
 					const open = searching || !collapsed.has(b.id);
-					const marker = b.children.length ? theme.fg("dim", open ? "▾ " : "▸ ") : "";
-					const title = i === row ? theme.fg("accent", theme.bold(name(b))) : name(b);
-					if (renaming && i === row) {
-						return theme.bg("selectedBg", fit(rename.render(width)[0], width));
-					}
-					const label = fit(
-						`${dot}${theme.fg("dim", r.prefix)}${marker}${title}`,
-						Math.max(1, width - info.length),
-					);
-					const line = label + theme.fg("dim", info);
-					return i === row && side === "left" ? theme.bg("selectedBg", line) : line;
+					const marker = b.children.length ? theme.fg("dim", open ? "▾ " : "▸ ") : "  ";
+					const icon = showIcons ? `${theme.fg("muted", branchIcon(Boolean(b.parent), true))} ` : "";
+					const tail = arrow + dot + marker + icon;
+					const tailWidth = visibleWidth(tail);
+					const infoWidth = Math.min(visibleWidth(info), Math.max(0, width - tailWidth - 6));
+					const infoText = infoWidth < visibleWidth(info) ? truncateToWidth(info, infoWidth, "…") : info;
+					const prefixWidth = Math.max(0, width - tailWidth - visibleWidth(infoText) - 8);
+					const prefix = theme.fg("dim", truncateToWidth(r.prefix, prefixWidth, ""));
+					const nameWidth = Math.max(1, width - tailWidth - visibleWidth(prefix) - visibleWidth(infoText) - 2);
+					const cutName = truncateToWidth(name(b), nameWidth, "…");
+					const title = selected ? theme.fg("accent", theme.bold(cutName)) : cutName;
+					const gap = Math.max(0, width - tailWidth - visibleWidth(prefix) - visibleWidth(cutName) - visibleWidth(infoText));
+					const line = `${tail}${prefix}${title}${" ".repeat(gap)}${theme.fg("dim", infoText)}`;
+					const remaining = width - visibleWidth(line);
+					return selected ? theme.bg("selectedBg", line + " ".repeat(Math.max(0, remaining))) : line;
 				});
 				return scroll(lines, row, row, height);
 			};
@@ -292,30 +305,45 @@ function show(
 				return true;
 			};
 
+			const foldOrParent = () => {
+				const branch = rows[row]?.branch;
+				if (!branch) return;
+				if (branch.children.length && !collapsed.has(branch.id)) {
+					collapsed.add(branch.id);
+					rebuild(branch.id, items[item]?.id);
+				} else if (branch.parent) {
+					const at = rows.findIndex((r) => r.branch.id === branch.parent?.id);
+					if (at >= 0) {
+						row = at;
+						items = visibleItems(branch.parent);
+						item = 0;
+					}
+				}
+			};
+
+			const expandOrChild = () => {
+				const branch = rows[row]?.branch;
+				if (!branch) return;
+				if (branch.children.length && collapsed.has(branch.id)) {
+					collapsed.delete(branch.id);
+					rebuild(branch.id, items[item]?.id);
+				} else if (row + 1 < rows.length && rows[row + 1]?.branch.parent?.id === branch.id) {
+					row += 1;
+					items = visibleItems(rows[row]?.branch);
+					item = 0;
+				}
+			};
+
 			return {
 				capturesViewportInput: true,
 				invalidate() {},
 				render(width: number): string[] {
 					const frame = dialogFrame(theme, width);
 					const inner = frame.contentWidth;
-					const height = Math.max(0, popupMaxLines(tui, BRANCH_OVERLAY) - 6);
-
-					let body: string[];
-					if (inner < NARROW) {
-						const lines = side === "left" ? left(inner, height) : right(inner, height);
-						body = Array.from({ length: height }, (_, i) => fit(lines[i] ?? "", inner));
-					} else {
-						const leftWidth = Math.min(48, Math.floor(inner * 0.4));
-						const rightWidth = inner - leftWidth - 3;
-						const l = left(leftWidth, height);
-						const r = right(rightWidth, height);
-						body = Array.from(
-							{ length: height },
-							(_, i) => `${fit(l[i] ?? "", leftWidth)} ${theme.fg("dim", "│")} ${fit(r[i] ?? "", rightWidth)}`,
-						);
-					}
+					const maxLines = popupMaxLines(tui, BRANCH_OVERLAY);
+					search.focused = typing && !renaming;
+					rename.focused = renaming;
 					const branch = rows[row]?.branch;
-					const fold = branch?.children.length && words.length === 0 ? "space fold · " : "";
 					const target = side === "left" ? branch?.turns.at(-1)?.tip : items[item]?.id;
 					const canRename = branch && family.isHere(branch.id);
 					const jump =
@@ -326,25 +354,7 @@ function show(
 								: items[item]?.who === "you"
 									? "enter edit & retry"
 									: "enter continue here";
-					const back = previous ? "b jump back · " : "";
-					const hint =
-						words.length > 0 ? "e end · / edit search · esc clear search" : `e end · / search · ${canRename ? "r rename · " : ""}esc close`;
-					search.focused = typing && !renaming;
-					rename.focused = renaming;
-					let help: string;
-					if (renaming) {
-						help = theme.fg("dim", fit("enter save · esc cancel · empty clears the name", inner));
-					} else if (typing) {
-						const hintText = " enter apply · esc cancel";
-						const hintWidth = visibleWidth(hintText);
-						const showHint = inner >= hintWidth + 12;
-						const inputWidth = showHint ? inner - hintWidth : inner;
-						const input = fit(search.render(inputWidth)[0] ?? "", inputWidth);
-						help = showHint ? input + theme.fg("dim", hintText) : input;
-					} else {
-						help = theme.fg("dim", fit(`↑↓ move · tab side · ${jump} · ${fold}${back}${hint}`, inner));
-					}
-					const title = renaming
+					const plainTitle = renaming
 						? "Rename branch"
 						: typing
 							? words.length > 0
@@ -353,15 +363,100 @@ function show(
 							: words.length > 0
 								? `Search: ${words.join(" ")}`
 								: `Branches (${all.length})`;
-					return [
+					const title = showIcons ? `${branchIcon(false, true)} ${plainTitle}` : plainTitle;
+					const forkNote = inline
+						? frame.row(
+								theme.fg(
+									"dim",
+									fit(
+										`${inline} fork${inline > 1 ? "s" : ""} share${inline > 1 ? "" : "s"} this history so far and get${inline > 1 ? "" : "s"} a branch of ${inline > 1 ? "their" : "its"} own once both sides get a new message`,
+										inner,
+									),
+								),
+						)
+					: undefined;
+					const header = [
 						frame.top(),
 						frame.row(theme.fg("accent", theme.bold(title))),
 						frame.divider(),
-						...body.map((line) => frame.row(line)),
+						...(forkNote ? [forkNote] : []),
+					];
+					// Keep one body row visible; wrap hints instead of clipping them mid-hint.
+					const maxHelp = Math.max(0, maxLines - header.length - 3);
+					let helpLines: string[];
+					if (renaming) {
+						helpLines = wrapHints(["enter save", "esc cancel", "empty clears the name"], inner)
+							.slice(0, maxHelp)
+							.map((line) => theme.fg("dim", line));
+					} else if (typing) {
+						const hintText = " enter apply · esc cancel";
+						const hintWidth = visibleWidth(hintText);
+						const showHint = inner >= hintWidth + 12;
+						const inputWidth = showHint ? inner - hintWidth : inner;
+						const input = fit(search.render(inputWidth)[0] ?? "", inputWidth);
+						helpLines = [showHint ? input + theme.fg("dim", hintText) : input];
+					} else {
+						const searching = words.length > 0;
+						const foldHints: string[] = [];
+						if (side === "left" && !searching && branch) {
+							if (branch.children.length) {
+								if (collapsed.has(branch.id)) foldHints.push("→ expand");
+								else {
+									foldHints.push("← collapse");
+									if (row + 1 < rows.length && rows[row + 1]?.branch.parent?.id === branch.id)
+										foldHints.push("→ first child");
+								}
+							} else if (branch.parent) foldHints.push("← parent");
+						}
+						const escHint = searching ? "esc clear search" : "esc close";
+						const hints =
+							side === "left"
+								? [
+										"↑↓ move",
+										...foldHints,
+										jump,
+										...(canRename ? ["r rename"] : []),
+										searching ? "/ edit search" : "/ search",
+										...(previous ? ["b jump back"] : []),
+										"tab preview",
+										escHint,
+									]
+								: [
+										"↑↓ move",
+										jump,
+										...(items.length > 0 && item < items.length - 1 ? ["e last message"] : []),
+										...(previous ? ["b jump back"] : []),
+										"tab branches",
+										escHint,
+									];
+						helpLines = wrapHints(hints, inner)
+							.slice(0, maxHelp)
+							.map((line) => theme.fg("dim", line));
+					}
+					const footer = [
 						frame.divider(),
-						frame.row(help),
+						...helpLines.map((line) => frame.row(line)),
 						frame.bottom(),
-					].map((line) => truncateToWidth(line, width));
+					];
+					const height = Math.max(0, maxLines - header.length - footer.length);
+					let body: string[];
+					if (inner < NARROW) {
+						const lines = side === "left" ? left(inner, height) : right(inner, height);
+						body = Array.from({ length: height }, (_, i) => frame.row(fit(lines[i] ?? "", inner)));
+					} else {
+						const leftWidth = Math.min(48, Math.floor(inner * 0.4));
+						const rightWidth = inner - leftWidth - 3;
+						const l = left(leftWidth, height);
+						const r = right(rightWidth, height);
+						body = Array.from(
+							{ length: height },
+							(_, i) =>
+								frame.row(
+									`${fit(l[i] ?? "", leftWidth)} ${theme.fg("dim", "│")} ${fit(r[i] ?? "", rightWidth)}`,
+								),
+						);
+					}
+					return [...header, ...body, ...footer].map((line) => truncateToWidth(line, width));
 				},
 				handleInput(data: string) {
 					if (renaming) {
@@ -431,8 +526,14 @@ function show(
 					else if (data === "g") move(-Infinity);
 					else if (data === "G") move(Infinity);
 					else if (matchesKey(data, "tab")) side = side === "left" ? "right" : "left";
-					else if (matchesKey(data, "left") || data === "h") side = "left";
-					else if (matchesKey(data, "right") || data === "l") side = "right";
+					else if (matchesKey(data, "left")) {
+						if (words.length === 0 && side === "left") foldOrParent();
+						else side = "left";
+					} else if (matchesKey(data, "right")) {
+						if (words.length === 0 && side === "left") expandOrChild();
+						else side = "right";
+					} else if (data === "h") side = "left";
+					else if (data === "l") side = "right";
 					tui.requestRender();
 				},
 			};
@@ -541,7 +642,8 @@ export default function (pi: ExtensionAPI) {
 				const active = all.find((b) => here && b.turns.includes(here));
 				const previousTurn = previousId ? owner.get(previousId) : undefined;
 				const previous = previousId && previousTurn ? { id: previousId, turn: previousTurn } : undefined;
-				const action = await show(pi, ctx, family, top, active, previous, view);
+				const inline = active ? related.filter((s) => liesOn(owner, active, s.ids)).length : 0;
+				const action = await show(pi, ctx, family, top, active, previous, view, inline);
 				if (!action) return;
 				view.last = action;
 
