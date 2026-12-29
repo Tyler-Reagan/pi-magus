@@ -16,12 +16,13 @@ import type { Notify, Target } from "../lib/rex-edit.ts";
 
 export default function (pi: ExtensionAPI) {
 	const touched = new Map<string, Target>(); // insertion order = recency (re-set on every touch)
+	let sessionCwd = process.cwd();
 
 	pi.on("tool_result", (event) => {
 		if (event.isError || (event.toolName !== "edit" && event.toolName !== "write")) return;
 		const path = (event.input as { path?: string }).path;
 		if (!path) return;
-		const target = parseTarget(path, process.cwd());
+		const target = parseTarget(path, sessionCwd);
 		const line = (event.details as { firstChangedLine?: number } | undefined)?.firstChangedLine;
 		touched.delete(target.path);
 		touched.set(target.path, { path: target.path, line });
@@ -34,6 +35,7 @@ export default function (pi: ExtensionAPI) {
 	let replaying = false;
 	const takesPath = (text: string) => /^\/(edit|files) /.test(text);
 	pi.on("session_start", (_e, ctx) => {
+		sessionCwd = ctx.cwd;
 		unsubscribe?.();
 		if (!ctx.hasUI) return;
 		unsubscribe = ctx.ui.onTerminalInput((data) => {
@@ -55,24 +57,24 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", () => unsubscribe?.());
 
-	const open = (target: Target, notify: Notify) => openInEditor(pi, target, notify);
+	const open = (target: Target, cwd: string, notify: Notify) => openInEditor(pi, cwd, target, notify);
 
 	const recent = () => [...touched.values()].reverse();
 
 	pi.registerCommand("edit", {
 		description: "Open a file in your editor in a Rex split (path[:line], or pick a file pi changed)",
 		getArgumentCompletions: (prefix) => {
-			const changed = recent().map((t) => relative(process.cwd(), t.path)).filter((p) => p.startsWith(prefix));
-			const values = [...new Set([...changed, ...completePaths(prefix, process.cwd())])];
+			const changed = recent().map((t) => relative(sessionCwd, t.path)).filter((p) => p.startsWith(prefix));
+			const values = [...new Set([...changed, ...completePaths(prefix, sessionCwd)])];
 			return values.length ? values.map((value) => ({ value, label: value })) : null;
 		},
 		handler: async (args, ctx) => {
-			if (args.trim()) return open(parseTarget(args, ctx.cwd), (m, t) => ctx.ui.notify(m, t));
+			if (args.trim()) return open(parseTarget(args, ctx.cwd), ctx.cwd, (m, t) => ctx.ui.notify(m, t));
 			const files = recent();
 			if (files.length === 0) return ctx.ui.notify("Usage: /edit path[:line]. No files changed by pi yet.", "info");
 			const names = files.map((t) => relative(ctx.cwd, t.path));
 			const pick = await ctx.ui.select("Edit which file?", names);
-			if (pick !== undefined) await open(files[names.indexOf(pick)], (m, t) => ctx.ui.notify(m, t));
+			if (pick !== undefined) await open(files[names.indexOf(pick)], ctx.cwd, (m, t) => ctx.ui.notify(m, t));
 		},
 	});
 
@@ -81,7 +83,7 @@ export default function (pi: ExtensionAPI) {
 		handler: async (ctx) => {
 			const last = recent()[0];
 			if (!last) return ctx.ui.notify("pi hasn't changed any files yet.", "info");
-			await open(last, (m, t) => ctx.ui.notify(m, t));
+			await open(last, ctx.cwd, (m, t) => ctx.ui.notify(m, t));
 		},
 	});
 }

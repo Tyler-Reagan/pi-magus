@@ -28,12 +28,27 @@ export interface PowerlineConfig {
 	disabledSegments: SegmentId[];
 }
 
+const FULL_PRESET_SEGMENTS: readonly SegmentId[] = [
+	"model",
+	"thinking",
+	"path",
+	"git",
+	"subagents",
+	"context_pct",
+	"token_in",
+	"token_out",
+	"cache_read",
+	"cache_write",
+	"cost",
+	"extension_statuses",
+];
+
 export const PRESETS: Record<PresetName, readonly SegmentId[]> = {
 	default: ["model", "thinking", "path", "git", "subagents", "context_pct", "token_in", "token_out", "cost", "extension_statuses"],
 	minimal: ["path", "git", "subagents", "context_pct"],
 	compact: ["model", "git", "subagents", "context_pct", "cost"],
-	full: ["model", "thinking", "path", "git", "subagents", "context_pct", "token_in", "token_out", "cache_read", "cache_write", "cost", "extension_statuses"],
-	nerd: ["model", "thinking", "path", "git", "subagents", "context_pct", "token_in", "token_out", "cache_read", "cache_write", "cost", "extension_statuses"],
+	full: FULL_PRESET_SEGMENTS,
+	nerd: FULL_PRESET_SEGMENTS,
 };
 
 export const DEFAULT_CONFIG: PowerlineConfig = {
@@ -48,7 +63,7 @@ export const DEFAULT_CONFIG: PowerlineConfig = {
 const VALID_SEGMENTS = new Set<string>(PRESETS.full);
 
 export function isPresetName(value: string): value is PresetName {
-	return value in PRESETS;
+	return Object.hasOwn(PRESETS, value);
 }
 
 function parsePartial(raw: unknown): Partial<PowerlineConfig> {

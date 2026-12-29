@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import filesExtension from "../extensions/files.ts";
@@ -10,6 +13,7 @@ type Component = { render(width: number): string[]; handleInput(data: string): v
 test("/files picker renders a directory tree within width and popup height", async () => {
 	let command: ((args: string, ctx: ExtensionContext) => Promise<void>) | undefined;
 	const fakePi = {
+		on() {},
 		registerCommand(name: string, def: { handler: (args: string, ctx: ExtensionContext) => Promise<void> }) {
 			if (name === "files") command = def.handler;
 		},
@@ -111,4 +115,46 @@ test("/files picker renders a directory tree within width and popup height", asy
 
 	component.handleInput("\x1b");
 	await running;
+});
+
+test("/files opens a path in Rex with the session cwd", async () => {
+	const sessionCwd = mkdtempSync(join(tmpdir(), "files-session-"));
+	assert.notEqual(sessionCwd, process.cwd());
+	const file = join(sessionCwd, "only-here.txt");
+	writeFileSync(file, "content");
+	let command: ((args: string, ctx: ExtensionContext) => Promise<void>) | undefined;
+	let sessionStart: ((event: unknown, ctx: ExtensionContext) => void) | undefined;
+	let rexArgs: string[] | undefined;
+	const fakePi = {
+		on(event: string, handler: (event: unknown, ctx: ExtensionContext) => void) {
+			if (event === "session_start") sessionStart = handler;
+		},
+		registerCommand(name: string, def: { handler: (args: string, ctx: ExtensionContext) => Promise<void> }) {
+			if (name === "files") command = def.handler;
+		},
+		registerShortcut() {},
+		exec: async (_cmd: string, args: string[]) => {
+			rexArgs = args;
+			return { code: 0, stdout: "", stderr: "" };
+		},
+	};
+	filesExtension(fakePi as unknown as ExtensionAPI);
+	assert.ok(command);
+	const ctx = {
+		mode: "tui",
+		cwd: sessionCwd,
+		ui: { notify() {} },
+	} as unknown as ExtensionContext;
+	sessionStart?.({}, ctx);
+	const previousBlock = process.env.REX_BLOCK;
+	process.env.REX_BLOCK = "session-block";
+	try {
+		await command("only-here.txt", ctx);
+	} finally {
+		if (previousBlock === undefined) delete process.env.REX_BLOCK;
+		else process.env.REX_BLOCK = previousBlock;
+	}
+	assert.ok(rexArgs);
+	assert.equal(rexArgs[rexArgs.indexOf("-c") + 1], sessionCwd);
+	assert.equal(rexArgs.at(-1), file);
 });
