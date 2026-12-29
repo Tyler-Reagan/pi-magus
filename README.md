@@ -150,9 +150,9 @@ Then run `/branches` in a session.
 ## Development
 
 ```sh
-npm install
-npm test
-npm run check
+pnpm install
+pnpm test
+pnpm run check
 ```
 
 ## Credits

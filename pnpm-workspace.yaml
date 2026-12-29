@@ -1,0 +1,4 @@
+# pnpm settings for this repo (it is a single package, not a workspace).
+allowBuilds:
+  # Transitive dep of the pi SDK; its build script is not needed.
+  protobufjs: false

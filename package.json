@@ -1,9 +1,12 @@
 {
   "name": "pi-magus",
   "version": "0.1.0",
+  "packageManager": "pnpm@12.31.0",
   "description": "Custom UI extensions for the pi / pi-bolt agent harness",
   "license": "MIT",
-  "keywords": ["pi-package"],
+  "keywords": [
+    "pi-package"
+  ],
   "author": "Tyler Reagan",
   "repository": {
     "type": "git",
@@ -22,7 +25,7 @@
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^1.11.0",
     "@earendil-works/pi-tui": "^1.11.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "typescript": "^5.7.0"
   },
   "peerDependencies": {
