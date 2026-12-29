@@ -34,6 +34,11 @@ they split from and fold so long sessions stay readable.
 
 - **Hierarchy**: nested branches are indented with tree connectors. Each row
   shows the branch's turn count and age (no token/cost stats).
+- **Forked sessions**: `/fork`, `/clone` and `/fork-split` save forks as separate
+  session files. They appear in the same tree, and jumping to one switches to
+  its session. A fork shows up once you send a message in it. Branches from
+  other sessions can't be renamed from here. You're asked first if another
+  running pi has that session open.
 - **Fork provenance**: child branches show where and when they forked in the
   preview header (parent branch, fork turn, age).
 - **Collapse**: branches with children that are not on the active path are

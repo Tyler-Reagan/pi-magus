@@ -14,14 +14,20 @@
  * when they forked in the preview header. Branches without the active path are
  * folded by default.
  *
+ * Forks made with /fork, /clone or /fork-split live in their own session files.
+ * They are part of the tree too; jumping to one switches to its session.
+ *
  * Jumping works like /tree, including the choice to summarize what you leave.
  * ● is where you are, ↩ is where you last jumped from.
  *
  * Inspired by builtbyleo/pi-branches (MIT, https://github.com/builtbyleo/pi-branches).
  */
-import { BorderedLoader, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { BorderedLoader, getAgentDir, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Input, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type OverlayOptions } from "@earendil-works/pi-tui";
+import { join } from "node:path";
 import { dialogFrame, POPUP_OVERLAY, popupDialog, popupMaxLines } from "../lib/dialog.ts";
+import { mergeEntries, relatedSessions } from "../lib/family.ts";
+import { isOpenElsewhere, markOpen } from "../lib/open-sessions.ts";
 import { allBranches, defaultCollapsed, readBranches, readTurns, rowsOf } from "../lib/tree.ts";
 import type { Branch, Row, Turn } from "../lib/tree.ts";
 
@@ -30,6 +36,8 @@ type Side = "left" | "right";
 /** What to do, and what was selected, so the view can reopen in the same place. */
 type Action = { type: "jump"; id: string; branch?: string; side: Side; item?: string };
 type Previous = { id: string; turn: Turn };
+/** This session and the ones related to it by forking, as one. */
+type Family = { entries: any[]; entry: (id: string) => any; label: (id: string) => string | undefined; isHere: (id: string) => boolean };
 type View = { last?: Action; collapsed?: Set<string> };
 
 const NARROW = 70; // below this many columns, show one side at a time
@@ -50,8 +58,7 @@ function textOf(entry: any): string {
 	return oneLine(skill ? `/skill:${skill[1]} ${skill[2]}` : text);
 }
 
-function itemsOf(branch: Branch, ctx: ExtensionCommandContext): Item[] {
-	const session = ctx.sessionManager;
+function itemsOf(branch: Branch, family: Family): Item[] {
 	return branch.turns.flatMap((turn, i) => {
 		const items: Item[] = [
 			{
@@ -59,15 +66,15 @@ function itemsOf(branch: Branch, ctx: ExtensionCommandContext): Item[] {
 				turn,
 				who: "you",
 				text: textOf(turn.entry) || "(image)",
-				label: session.getLabel(turn.entry.id),
+				label: family.label(turn.entry.id),
 			},
 		];
 		// walk back from the end of the turn to the agent's last text
 		let id: string | null = branch.turns[i + 1]?.entry.parentId ?? turn.tip;
 		while (id && id !== turn.entry.id) {
-			const entry: any = session.getEntry(id);
+			const entry: any = family.entry(id);
 			if (entry?.type === "message" && entry.message.role === "assistant" && textOf(entry)) {
-				items.push({ id, turn, who: "pi", text: textOf(entry), label: session.getLabel(id) });
+				items.push({ id, turn, who: "pi", text: textOf(entry), label: family.label(id) });
 				break;
 			}
 			id = entry?.parentId ?? null;
@@ -111,14 +118,15 @@ function scroll(lines: string[], first: number, last: number, height: number): s
 function show(
 	pi: ExtensionAPI,
 	ctx: ExtensionCommandContext,
+	family: Family,
 	top: Branch[],
 	active: Branch | undefined,
 	previous: Previous | undefined,
 	view: View,
 ) {
 	const all = allBranches(top);
-	const entries = ctx.sessionManager.getEntries() as any[];
-	const name = (b: Branch) => ctx.sessionManager.getLabel(b.id) ?? (textOf(b.turns[0].entry) || "(image)");
+	const entries = family.entries;
+	const name = (b: Branch) => family.label(b.id) ?? (textOf(b.turns[0].entry) || "(image)");
 
 	const previousBranch = previous ? all.find((b) => b.turns.includes(previous.turn)) : undefined;
 	const lastBranch = view.last?.branch ? all.find((b) => b.id === view.last?.branch) : undefined;
@@ -144,7 +152,7 @@ function show(
 
 			const cache = new Map<Branch, Item[]>();
 			const allItems = (b: Branch) => {
-				if (!cache.has(b)) cache.set(b, itemsOf(b, ctx));
+				if (!cache.has(b)) cache.set(b, itemsOf(b, family));
 				return cache.get(b)!;
 			};
 			const visibleItems = (b: Branch | undefined) =>
@@ -308,15 +316,19 @@ function show(
 					}
 					const branch = rows[row]?.branch;
 					const fold = branch?.children.length && words.length === 0 ? "space fold · " : "";
+					const target = side === "left" ? branch?.turns.at(-1)?.tip : items[item]?.id;
+					const canRename = branch && family.isHere(branch.id);
 					const jump =
-						side === "left"
-							? "enter continue branch"
-							: items[item]?.who === "you"
-								? "enter edit & retry"
-								: "enter continue here";
+						target && !family.isHere(target)
+							? "enter switch to its session"
+							: side === "left"
+								? "enter continue branch"
+								: items[item]?.who === "you"
+									? "enter edit & retry"
+									: "enter continue here";
 					const back = previous ? "b jump back · " : "";
 					const hint =
-						words.length > 0 ? "e end · / edit search · esc clear search" : "e end · / search · r rename · esc close";
+						words.length > 0 ? "e end · / edit search · esc clear search" : `e end · / search · ${canRename ? "r rename · " : ""}esc close`;
 					search.focused = typing && !renaming;
 					rename.focused = renaming;
 					const help = renaming
@@ -384,11 +396,11 @@ function show(
 						return id ? finish(id) : undefined;
 					}
 					if (data === "b" && previous) return finish(previous.id);
-					if (data === "r" && rows[row]) {
+					if (data === "r" && rows[row] && family.isHere(rows[row].branch.id)) {
 						side = "left";
 						renaming = true;
 						renameId = rows[row].branch.id;
-						rename.setValue(ctx.sessionManager.getLabel(renameId) ?? "");
+						rename.setValue(family.label(renameId) ?? "");
 						return tui.requestRender();
 					}
 					if (data === " " && toggleFold()) return tui.requestRender();
@@ -462,6 +474,16 @@ async function jump(ctx: ExtensionCommandContext, id: string, summary: Summary):
 	return cancelled && aborted ? "aborted" : "done";
 }
 
+/** Open another session at `id`. The old `ctx` is dead once this succeeds. */
+async function switchTo(ctx: ExtensionCommandContext, path: string, id: string): Promise<void> {
+	const { cancelled } = await ctx.switchSession(path, {
+		withSession: async (next) => {
+			if (next.sessionManager.getLeafId() !== id) await next.navigateTree(id, { summarize: false });
+		},
+	});
+	if (cancelled) ctx.ui.notify("Navigation cancelled", "info");
+}
+
 export default function (pi: ExtensionAPI) {
 	// where the last jump started, also when it was made with /tree
 	let previousId: string | null = null;
@@ -469,13 +491,35 @@ export default function (pi: ExtensionAPI) {
 		if (event.oldLeafId !== event.newLeafId) previousId = event.oldLeafId;
 	});
 
+	const openDir = join(getAgentDir(), "pi-magus-open");
+	pi.on("session_start", (_event, ctx) => markOpen(openDir, ctx.sessionManager.getSessionFile()));
+	pi.on("session_shutdown", () => markOpen(openDir, undefined));
+
 	pi.registerCommand("branches", {
 		description: "Browse the session tree, with foldable branches and fork provenance",
 		handler: async (_args, ctx) => {
 			if (ctx.mode !== "tui") return;
 			const view: View = {};
+			const session = ctx.sessionManager;
+			const file = session.getSessionFile();
+			const related = file ? relatedSessions(file, session.getHeader()?.parentSession, session.getSessionDir()) : [];
 			while (true) {
-				const { roots, owner } = readTurns(ctx.sessionManager.getEntries());
+				const current = session.getEntries();
+				const entries = mergeEntries(current, related);
+				const byId = new Map(entries.map((e) => [e.id, e]));
+				const isHere = (id: string) => session.getEntry(id) !== undefined;
+				const family: Family = {
+					entries,
+					entry: (id) => byId.get(id),
+					label: (id) => (isHere(id) ? session.getLabel(id) : related.find((s) => s.labels.has(id))?.labels.get(id)),
+					isHere,
+				};
+				const { roots, owner } = readTurns(entries);
+				// a turn shared with other sessions ends where this session left it
+				for (const entry of current) {
+					const turn = owner.get(entry.id);
+					if (turn) turn.tip = entry.id;
+				}
 				const top = readBranches(roots);
 				if (top.length === 0) return ctx.ui.notify("Nothing here yet. Send a message first.", "info");
 
@@ -485,7 +529,7 @@ export default function (pi: ExtensionAPI) {
 				const active = all.find((b) => here && b.turns.includes(here));
 				const previousTurn = previousId ? owner.get(previousId) : undefined;
 				const previous = previousId && previousTurn ? { id: previousId, turn: previousTurn } : undefined;
-				const action = await show(pi, ctx, top, active, previous, view);
+				const action = await show(pi, ctx, family, top, active, previous, view);
 				if (!action) return;
 				view.last = action;
 
@@ -493,9 +537,16 @@ export default function (pi: ExtensionAPI) {
 				if (action.id === leaf && here?.entry.id !== leaf) return ctx.ui.notify("You're already here.", "info");
 				if (!ctx.isIdle())
 					return ctx.ui.notify("The agent is still working. Stop it or wait before jumping.", "warning");
-				const summary = await askSummary(pi, ctx);
-				if (!summary) continue;
+				// the session it was written in, not a later copy
+				const other = isHere(action.id) ? undefined : related.find((s) => s.ids.has(action.id));
 				try {
+					if (other) {
+						const warning = "Another pi has this session open. If both continue it, their messages end up mixed in one file.";
+						if (isOpenElsewhere(openDir, other.path) && !(await ctx.ui.confirm("Switch anyway?", warning))) continue;
+						return await switchTo(ctx, other.path, action.id);
+					}
+					const summary = await askSummary(pi, ctx);
+					if (!summary) continue;
 					if ((await jump(ctx, action.id, summary)) === "done") return;
 				} catch (error) {
 					return ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
