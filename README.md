@@ -90,21 +90,22 @@ Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
 
 ### `/files`: find, view, edit and diff files in Rex
 
-Opens a picker with changed files first, then files pi touched this session, then the rest of the repo. Files open in a Rex split beside pi.
+Opens a tree browser with changed files first, then files pi touched this session, then the rest of the repo. Files open in a Rex split beside pi.
 
-- `/files` or `Cmd+Shift+O` opens the picker popup. Type to filter.
+- `/files` or `Cmd+Shift+O` opens the picker popup. Type to filter the whole tree.
 - `/files ~/Downloads/paper.pdf` views any file directly, including gitignored ones.
+- Folders on the path to changed files start open; Enter or Left/Right folds folders, Enter views a file.
 
 ```
-↑↓ move · enter view · Cmd+Shift+E edit · Cmd+Shift+R diff · tab @mention · esc close
+↑↓ move · enter open · ←→ fold · Cmd+Shift+E edit · Cmd+Shift+R diff · tab @mention · esc close
 ```
 
-Changed files come first with a colored git badge (`M` modified, `A` added, `D` deleted, `R` renamed, `?` untracked, `!` conflict) and the title shows how many files changed. The hint row wraps instead of clipping on narrow terminals.
+Changed files show a colored git badge (`M` modified, `A` added, `D` deleted, `R` renamed, `?` untracked, `!` conflict), folders show how many changed files they contain, and the title shows the total changed count. The hint row wraps instead of clipping on narrow terminals.
 
-Nerd Font status and file-type icons are opt-in so terminals without a patched font stay readable. Enable them in `~/.pi/agent/settings.json` or `.pi/settings.json`:
+Nerd Font folder, status and file-type icons are on by default. Disable them in `~/.pi/agent/settings.json` or `.pi/settings.json` if your terminal lacks a patched font:
 
 ```json
-{ "magus": { "files": { "icons": true } } }
+{ "magus": { "files": { "icons": false } } }
 ```
 
 For a deleted file, diff opens the whole working-tree diff.

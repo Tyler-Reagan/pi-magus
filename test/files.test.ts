@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { addMention, displayPath, fileIcon, mergeFiles, parseStatus, statusMeta, toolPaths } from "../lib/files.ts";
+import {
+	addMention,
+	buildFileTree,
+	displayPath,
+	fileIcon,
+	folderIcon,
+	mergeFiles,
+	parseStatus,
+	statusMeta,
+	toolPaths,
+} from "../lib/files.ts";
 
 test("parseStatus keeps the new path of a rename and the entries after it", () => {
 	const out = "R  new name.ts\0old.ts\0 D gone.ts\0M  staged.ts\0?? n.ts\0";
@@ -77,4 +87,37 @@ test("fileIcon stays empty without Nerd Fonts and maps file types when enabled",
 	assert.equal(fileIcon("img/pic.png", true), "\uF1C5");
 	assert.equal(fileIcon(".gitignore", true), "\uF013");
 	assert.equal(fileIcon("Makefile", true), "\uF016");
+});
+
+test("folderIcon is empty without Nerd Fonts and changes when open", () => {
+	assert.equal(folderIcon(false, false), "");
+	assert.ok(visibleWidth(folderIcon(false, true)) > 0);
+	assert.notEqual(folderIcon(false, true), folderIcon(true, true));
+});
+
+test("buildFileTree groups nested paths, keeps priority, and counts changes", () => {
+	const tree = buildFileTree(
+		[
+			{ path: "/r/src/lib/files.ts", status: " M" },
+			{ path: "/r/src/app.ts" },
+			{ path: "/out/doc.pdf" },
+			{ path: "/r/README.md", status: "??" },
+			{ path: "/r/docs/guide.md" },
+		],
+		"/r",
+	);
+	assert.equal(tree.changed, 2);
+	assert.deepEqual(tree.files.map((file) => file.path), ["/r/README.md"]);
+	assert.deepEqual(tree.dirs.map((dir) => dir.name), ["src", "/", "docs"]);
+	const src = tree.dirs[0]!;
+	assert.equal(src.id, "src");
+	assert.equal(src.changed, 1);
+	assert.deepEqual(src.dirs.map((dir) => dir.name), ["lib"]);
+	assert.equal(src.dirs[0]!.id, "src/lib");
+	assert.equal(src.dirs[0]!.changed, 1);
+	assert.deepEqual(src.files.map((file) => file.path), ["/r/src/app.ts"]);
+	const external = tree.dirs[1]!;
+	assert.equal(external.id, "/");
+	assert.equal(external.dirs[0]!.id, "/out");
+	assert.equal(external.dirs[0]!.dirs.length, 0);
 });

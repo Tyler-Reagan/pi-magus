@@ -3,6 +3,15 @@ import { parseTarget } from "./rex-edit.ts";
 
 export type FileItem = { path: string; status?: string };
 
+export type FileTreeDir = {
+	name: string;
+	id: string;
+	dirs: FileTreeDir[];
+	files: FileItem[];
+	changed: number;
+	order: number;
+};
+
 export type StatusMeta = {
 	letter: string;
 	label: string;
@@ -61,6 +70,53 @@ export function fileIcon(path: string, nerd: boolean): string {
 	if (IMAGE_EXT.has(ext)) return FILE_ICONS.image;
 	if (CONFIG_EXT.has(ext) || base.startsWith(".")) return FILE_ICONS.config;
 	return FILE_ICONS.file;
+}
+
+/** Nerd Font folder icon (open or closed), or "" when icons are off. */
+export function folderIcon(open: boolean, nerd: boolean): string {
+	if (!nerd) return "";
+	return open ? "\uF07C" : "\uF07B";
+}
+
+/** Directory tree for the file picker, keeping the incoming file priority within each folder. */
+export function buildFileTree(files: FileItem[], cwd: string): FileTreeDir {
+	const rank = new Map(files.map((file, i) => [file.path, i]));
+	const root: FileTreeDir = { name: "", id: "", dirs: [], files: [], changed: 0, order: Infinity };
+	for (const file of files) {
+		const shown = displayPath(file.path, cwd);
+		const parts = shown.startsWith("/") ? ["/", ...shown.slice(1).split("/").filter(Boolean)] : shown.split("/").filter(Boolean);
+		let node = root;
+		let id = "";
+		for (const part of parts.slice(0, -1)) {
+			id = !id ? part : id.endsWith("/") ? `${id}${part}` : `${id}/${part}`;
+			let dir = node.dirs.find((child) => child.name === part);
+			if (!dir) {
+				dir = { name: part, id, dirs: [], files: [], changed: 0, order: Infinity };
+				node.dirs.push(dir);
+			}
+			node = dir;
+		}
+		node.files.push(file);
+	}
+	const finish = (dir: FileTreeDir): void => {
+		let order = Infinity;
+		let changed = 0;
+		for (const file of dir.files) {
+			order = Math.min(order, rank.get(file.path) ?? Infinity);
+			if (statusMeta(file.status)) changed++;
+		}
+		for (const child of dir.dirs) {
+			finish(child);
+			order = Math.min(order, child.order);
+			changed += child.changed;
+		}
+		dir.order = order;
+		dir.changed = changed;
+		dir.dirs.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+		dir.files.sort((a, b) => (rank.get(a.path) ?? Infinity) - (rank.get(b.path) ?? Infinity));
+	};
+	finish(root);
+	return root;
 }
 
 /** Paths from `git status --porcelain=1 -z`, mapped to their two-letter status. */
