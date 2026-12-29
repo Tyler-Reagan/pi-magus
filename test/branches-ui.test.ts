@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { visibleWidth, type OverlayOptions } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -160,6 +163,99 @@ test("/branches tree renders within popup bounds, folds with arrows, and searche
 	assert.match(searchedTree, /esc clear search/);
 	assert.doesNotMatch(searchedTree, /→ expand|← parent|← collapse|→ first child/);
 	component.handleInput("escape");
+	component.handleInput("escape");
+	await running;
+});
+
+test("/branches ignores entries from related fork session files", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-magus-branches-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const entries = [
+		user("u1", undefined, "Root"),
+		assistant("a1", "u1", "Root reply"),
+	];
+	const forkEntries = [
+		...entries,
+		user("f1", "a1", "Fork only"),
+		assistant("f2", "f1", "Fork reply"),
+	];
+	const rootPath = join(dir, "root.jsonl");
+	const forkPath = join(dir, "fork.jsonl");
+	const header = (id: string, parentSession?: string) => ({ type: "session", id, timestamp: stamp, parentSession });
+	writeFileSync(rootPath, [header("root"), ...entries].map((e) => JSON.stringify(e)).join("\n") + "\n");
+	writeFileSync(forkPath, [header("fork", rootPath), ...forkEntries].map((e) => JSON.stringify(e)).join("\n") + "\n");
+
+	const byId = new Map(entries.map((entry) => [entry.id, entry]));
+	let command: ((args: string, ctx: ExtensionContext) => Promise<void>) | undefined;
+	const fakePi = {
+		on() {},
+		registerCommand(name: string, def: { handler: (args: string, ctx: ExtensionContext) => Promise<void> }) {
+			if (name === "branches") command = def.handler;
+		},
+		registerShortcut() {},
+		setLabel() {},
+	};
+	branchesExtension(fakePi as unknown as ExtensionAPI);
+	assert.ok(command);
+
+	let component: Component | undefined;
+	const finish: { resolve?: (value: unknown) => void } = {};
+	const theme = {
+		fg: (_token: string, text: string) => text,
+		bg: (_token: string, text: string) => text,
+		bold: (text: string) => text,
+		underline: (text: string) => text,
+	};
+	const keys = {
+		matches: (data: string, action: string) =>
+			action === "tui.select.cancel"
+				? data === "escape" || data === "\x1b"
+				: ({
+						"tui.select.up": "up",
+						"tui.select.down": "down",
+						"tui.select.pageUp": "pageUp",
+						"tui.select.pageDown": "pageDown",
+						"tui.select.confirm": "enter",
+					})[action] === data,
+	};
+	const tui = { terminal: { rows: 24, columns: 80 }, requestRender() {} };
+	const custom = async (
+		factory: (
+			tui: unknown,
+			theme: unknown,
+			keys: unknown,
+			done: (value: unknown) => void,
+		) => Component | Promise<Component>,
+	) => {
+		const promise = new Promise((resolve) => {
+			finish.resolve = resolve;
+		});
+		component = await factory(tui, theme, keys, (value) => finish.resolve?.(value));
+		return promise;
+	};
+	const ctx = {
+		mode: "tui",
+		cwd: dir,
+		sessionManager: {
+			getEntries: () => entries,
+			getEntry: (id: string) => byId.get(id),
+			getLabel: () => undefined,
+			getLeafId: () => "a1",
+			getSessionFile: () => rootPath,
+			getHeader: () => header("root"),
+			getSessionDir: () => dir,
+		},
+		ui: { custom, notify() {}, confirm: async () => true, editor: async () => undefined },
+		isIdle: () => true,
+	} as unknown as ExtensionContext;
+
+	const running = command("", ctx);
+	for (let i = 0; i < 20 && !component; i++) await new Promise((resolve) => setImmediate(resolve));
+	assert.ok(component);
+
+	const rendered = component.render(80).join("\n");
+	assert.match(rendered, /Root/);
+	assert.doesNotMatch(rendered, /Fork only/);
 	component.handleInput("escape");
 	await running;
 });

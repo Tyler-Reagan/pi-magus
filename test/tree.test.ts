@@ -30,13 +30,13 @@ test("linear conversation is one branch with turns in order", () => {
   assert.deepEqual(turnIds(branch), ["u1", "u2"]);
   assert.equal(branch.id, "u1");
   assert.equal(branch.parent, undefined);
-  assert.equal(branch.forkIndex, undefined);
+  assert.equal(branch.splitIndex, undefined);
   assert.equal(branch.turns[1].entry.parentId, "a1");
   assert.equal(branch.latest, 3);
   assert.deepEqual(rowsOf(top), [{ branch, prefix: "" }]);
 });
 
-test("forked side branch records parent, fork turn, and turn index; newer side continues", () => {
+test("side branch records parent, split turn, and turn index; newer side continues", () => {
   const entries = [
     user("u1"),
     assistant("a1", "u1"),
@@ -55,7 +55,7 @@ test("forked side branch records parent, fork turn, and turn index; newer side c
   assert.deepEqual(turnIds(side), ["u2a"]);
   assert.equal(side.parent, main);
   assert.equal(side.from, main.turns[0]);
-  assert.equal(side.forkIndex, 1);
+  assert.equal(side.splitIndex, 1);
 
   assert.deepEqual(
     rowsOf(top).map((r) => [r.branch.id, r.prefix]),
@@ -66,7 +66,7 @@ test("forked side branch records parent, fork turn, and turn index; newer side c
   );
 });
 
-test("nested forks keep hierarchy, fork indices, and collapse subtrees", () => {
+test("nested branches keep hierarchy, split indices, and collapse subtrees", () => {
   const entries = [
     user("u1"),
     assistant("a1", "u1"),
@@ -87,12 +87,12 @@ test("nested forks keep hierarchy, fork indices, and collapse subtrees", () => {
   assert.deepEqual(turnIds(main), ["u1", "u2b"]);
   const side = main.children[0];
   assert.deepEqual(turnIds(side), ["u2a", "u3c", "u4y"]);
-  assert.equal(side.forkIndex, 1);
+  assert.equal(side.splitIndex, 1);
   const grand = side.children[0];
   assert.deepEqual(turnIds(grand), ["u4x"]);
   assert.equal(grand.parent, side);
   assert.equal(grand.from, side.turns[1]);
-  assert.equal(grand.forkIndex, 2);
+  assert.equal(grand.splitIndex, 2);
   assert.equal(allBranches(top).length, 3);
 
   const allOpen = rowsOf(top);
@@ -135,7 +135,7 @@ test("nested forks keep hierarchy, fork indices, and collapse subtrees", () => {
   );
 });
 
-test("siblings order by fork point and connectors recompute when filtered", () => {
+test("siblings order by split point and connectors recompute when filtered", () => {
   const entries = [
     user("u1"),
     assistant("a1", "u1"),
@@ -151,7 +151,7 @@ test("siblings order by fork point and connectors recompute when filtered", () =
   const main = top[0];
   assert.deepEqual(turnIds(main), ["u1", "u2c"]);
   assert.deepEqual(
-    main.children.map((b) => [b.id, b.forkIndex]),
+    main.children.map((b) => [b.id, b.splitIndex]),
     [
       ["u2b", 1],
       ["u2a", 1],
@@ -175,7 +175,7 @@ test("siblings order by fork point and connectors recompute when filtered", () =
   );
 });
 
-test("branch icons stay empty without Nerd Fonts and distinguish forks when enabled", () => {
+test("branch icons stay empty without Nerd Fonts and distinguish branches when enabled", () => {
   assert.equal(branchIcon(false, false), "");
   assert.equal(branchIcon(true, false), "");
   assert.equal(branchIcon(false, true), "\uE0A0");

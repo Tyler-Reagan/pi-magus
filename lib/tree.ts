@@ -2,8 +2,8 @@
  * Pure session-tree model for the branch view.
  *
  * The session is reduced to turns (your message + the agent's last text
- * reply). At each fork, the most recently used side continues its branch;
- * the others become child branches forked from the turn they split at.
+ * reply). At each split, the most recently used side continues its branch;
+ * the others become child branches split off at the turn they branched from.
  */
 
 export type Turn = {
@@ -19,15 +19,15 @@ export type Branch = {
   turns: Turn[];
   from?: Turn;
   parent?: Branch;
-  /** 1-based index of the turn in the parent branch this branch forked after. */
-  forkIndex?: number;
+  /** 1-based index of the turn in the parent branch this branch split after. */
+  splitIndex?: number;
   children: Branch[];
   latest: number;
 };
 
 export type Row = { branch: Branch; prefix: string };
 
-/** Nerd Font branch/fork icon, or "" when icons are off. */
+/** Nerd Font branch/split icon, or "" when icons are off. */
 export function branchIcon(hasParent: boolean | undefined, nerd: boolean): string {
   if (!nerd) return "";
   return hasParent ? "\uF126" : "\uE0A0";
@@ -75,9 +75,9 @@ export function readBranches(roots: Turn[]): Branch[] {
     }
     for (const side of sides) {
       const child = add(side.start, branch, side.from);
-      child.forkIndex = branch.turns.indexOf(side.from) + 1;
+      child.splitIndex = branch.turns.indexOf(side.from) + 1;
     }
-    branch.children.sort((a, b) => (a.forkIndex ?? 0) - (b.forkIndex ?? 0) || b.latest - a.latest);
+    branch.children.sort((a, b) => (a.splitIndex ?? 0) - (b.splitIndex ?? 0) || b.latest - a.latest);
     return branch;
   };
   for (const root of [...roots].sort((a, b) => b.latest - a.latest)) add(root, undefined, undefined);
@@ -92,18 +92,6 @@ export function allBranches(top: Branch[]): Branch[] {
   };
   top.forEach(walk);
   return out;
-}
-
-/** True when every entry of `ids` the tree knows lies on `branch` or one of the branches above it. */
-export function liesOn(owner: Map<string, Turn>, branch: Branch, ids: Set<string>): boolean {
-  let any = false;
-  for (const id of ids) {
-    const turn = owner.get(id);
-    if (!turn) continue;
-    any = true;
-    for (let b: Branch | undefined = branch; b && !b.turns.includes(turn); b = b.parent) if (!b.parent) return false;
-  }
-  return any;
 }
 
 /**
