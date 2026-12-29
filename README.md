@@ -64,7 +64,7 @@ Opens a file in `$VISUAL`/`$EDITOR` (falling back to the first of `vim`, `nvim`,
 
 - `/edit src/a.ts:42` opens at a line.
 - `/edit` picks from files pi edited or wrote this session (most recent first).
-- `ctrl+shift+e` opens the file pi changed last, at the changed line.
+- `Cmd+Shift+E` opens the file pi changed last, at the changed line.
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
 
@@ -72,16 +72,20 @@ Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
 
 Opens a picker with changed files first, then files pi touched this session, then the rest of the repo. Files open in a Rex split beside pi.
 
-- `/files` or `ctrl+shift+o` opens the picker. Type to filter.
+- `/files` or `Cmd+Shift+O` opens the picker. Type to filter.
 - `/files ~/Downloads/paper.pdf` views any file directly, including gitignored ones.
 
 ```
-enter view in leaf · ctrl+shift+e edit · ctrl+d diff in leaf · tab add @file to the prompt · esc close
+enter view in leaf · Cmd+Shift+E edit · Cmd+Shift+R diff in leaf · tab add @file to the prompt · esc close
 ```
 
 For a deleted file, diff opens the whole working-tree diff.
 
 Requires running inside Rex (`REX_BLOCK`), with the `rex` and `leaf` CLIs on `PATH`.
+
+### `/shortcuts`: shortcut help and rebinding
+
+`Cmd+Shift+H` or `/shortcuts` opens a popup listing the Pi extension shortcuts (not Rex or macOS shortcuts). Select one to rebind it; empty input resets to the default. Before saving, the dialog warns if the key conflicts with another extension shortcut or a built-in Pi shortcut, and lets you override the warning. Changes are saved to each shortcut's config file (`~/.pi/agent/pi-magus-shortcuts.json`, `web-search.json`, or `rpiv-todo/config.json`) and apply after `/reload`.
 
 ### `/fork-split`: fork the session into a Rex pane
 

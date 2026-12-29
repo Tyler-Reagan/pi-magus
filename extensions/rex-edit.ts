@@ -3,14 +3,15 @@
  *
  *   /edit src/a.ts:42   open at a line (tab completes paths and keeps going into directories; enter submits)
  *   /edit               pick from files the agent edited/wrote this session
- *   ctrl+shift+e        open the file the agent changed last, at the changed line
+ *   Cmd+Shift+E         open the file the agent changed last, at the changed line
  *
  * Needs the `rex` CLI and a pi pane run by Rex (REX_BLOCK). Editor is $VISUAL, $EDITOR, or the first of vim, nvim, nano, vi on PATH.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { matchesKey } from "@earendil-works/pi-tui";
+import { matchesKey, type KeyId } from "@earendil-works/pi-tui";
 import { relative } from "node:path";
 import { completePaths, openInEditor, parseTarget } from "../lib/rex-edit.ts";
+import { getShortcut } from "../lib/shortcuts.ts";
 import type { Notify, Target } from "../lib/rex-edit.ts";
 
 export default function (pi: ExtensionAPI) {
@@ -75,7 +76,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerShortcut("ctrl+shift+e", {
+	pi.registerShortcut(getShortcut("edit.open") as KeyId, {
 		description: "Open the file pi changed last in your editor (Rex split)",
 		handler: async (ctx) => {
 			const last = recent()[0];

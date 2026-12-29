@@ -1,20 +1,21 @@
 /**
  * /files — find a file and open it in a Rex split beside pi.
  *
- *   /files          pick from changed files, files pi touched, and the rest of the repo (also ctrl+shift+o)
+ *   /files          pick from changed files, files pi touched, and the rest of the repo (also Cmd+Shift+O)
  *   /files <path>   view any file in leaf
  *
- * In the picker: enter views in leaf, ctrl+shift+e edits, ctrl+d diffs, tab adds an @mention to the prompt.
+ * In the picker: enter views in leaf, Cmd+Shift+E edits, Cmd+Shift+R diffs, tab adds an @mention to the prompt.
  * Needs the `rex` and `leaf` CLIs and a pi pane run by Rex (REX_BLOCK).
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { DynamicBorder } from "@earendil-works/pi-coding-agent";
-import { fuzzyFilter, Input, matchesKey, SelectList, truncateToWidth } from "@earendil-works/pi-tui";
+import { fuzzyFilter, Input, matchesKey, SelectList, truncateToWidth, type KeyId } from "@earendil-works/pi-tui";
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { addMention, displayPath, mergeFiles, parseStatus, toolPaths } from "../lib/files.ts";
 import type { FileItem } from "../lib/files.ts";
 import { completePaths, openInEditor, openSplit, parseTarget } from "../lib/rex-edit.ts";
+import { formatShortcut, getShortcut } from "../lib/shortcuts.ts";
 
 type Action = "view" | "edit" | "diff" | "mention";
 type Pick = { action: Action; file: FileItem };
@@ -22,6 +23,10 @@ type Pick = { action: Action; file: FileItem };
 const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
 export default function (pi: ExtensionAPI) {
+	const openKey = getShortcut("files.open") as KeyId;
+	const editKey = getShortcut("files.edit") as KeyId;
+	const diffKey = getShortcut("files.diff") as KeyId;
+
 	async function listFiles(ctx: ExtensionContext): Promise<FileItem[]> {
 		const touched = toolPaths(ctx.sessionManager.getBranch(), ctx.cwd).filter(isFile);
 		// --show-cdup rather than --show-toplevel: that one resolves symlinks, so paths wouldn't match pi's
@@ -65,7 +70,7 @@ export default function (pi: ExtensionAPI) {
 				list.onCancel = () => done(undefined);
 			};
 			filter();
-			const help = "enter view · ctrl+shift+e edit · ctrl+d diff · tab @mention · esc close";
+			const help = `enter view · ${formatShortcut(editKey)} edit · ${formatShortcut(diffKey)} diff · tab @mention · esc close`;
 			return {
 				render: (width: number) => [
 					...border.render(width),
@@ -76,8 +81,8 @@ export default function (pi: ExtensionAPI) {
 				],
 				invalidate: () => list.invalidate(),
 				handleInput(data: string) {
-					if (matchesKey(data, "ctrl+shift+e")) return choose("edit");
-					if (matchesKey(data, "ctrl+d")) return choose("diff");
+					if (matchesKey(data, editKey)) return choose("edit");
+					if (matchesKey(data, diffKey)) return choose("diff");
 					if (matchesKey(data, "tab")) return choose("mention");
 					const before = search.getValue();
 					list.handleInput(data); // acts only on its own keys: move, enter, esc
@@ -99,7 +104,7 @@ export default function (pi: ExtensionAPI) {
 			// leaf rejects the path of a deleted file, so show the whole diff, which includes it
 			return openSplit(pi, "Diff", ["leaf", "diff", ...(exists ? [file.path] : [])], notify);
 		}
-		if (!exists) return notify(`${name} was deleted. Use ctrl+d to see the diff.`, "info");
+		if (!exists) return notify(`${name} was deleted. Use ${formatShortcut(diffKey)} to see the diff.`, "info");
 		if (action === "edit") return openInEditor(pi, { path: file.path }, notify);
 		return openSplit(pi, "View", ["leaf", "open", file.path], notify);
 	}
@@ -126,5 +131,5 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerShortcut("ctrl+shift+o", { description: "Find a file to view, edit or diff", handler: browse });
+	pi.registerShortcut(openKey, { description: "Find a file to view, edit or diff", handler: browse });
 }

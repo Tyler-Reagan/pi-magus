@@ -36,6 +36,7 @@
       "./extensions/powerline.ts",
       "./extensions/rex-edit.ts",
       "./extensions/rex-fork.ts",
+      "./extensions/shortcuts.ts",
       "./extensions/whimsy.ts"
     ]
   }
