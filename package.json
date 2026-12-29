@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Custom UI extensions for the pi / pi-bolt agent harness",
   "license": "MIT",
+  "keywords": ["pi-package"],
   "author": "Tyler Reagan",
   "repository": {
     "type": "git",

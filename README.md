@@ -134,6 +134,8 @@ Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`. The sessi
 Install the package with pi-bolt:
 
 ```sh
+pi-bolt install npm:pi-magus
+# or from git
 pi-bolt install git:github.com/Tyler-Reagan/pi-magus
 ```
 
