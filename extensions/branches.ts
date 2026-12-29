@@ -20,7 +20,8 @@
  * Inspired by builtbyleo/pi-branches (MIT, https://github.com/builtbyleo/pi-branches).
  */
 import { BorderedLoader, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { Input, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { Input, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type OverlayOptions } from "@earendil-works/pi-tui";
+import { dialogFrame, POPUP_OVERLAY, popupDialog, popupMaxLines } from "../lib/dialog.ts";
 import { allBranches, defaultCollapsed, readBranches, readTurns, rowsOf } from "../lib/tree.ts";
 import type { Branch, Row, Turn } from "../lib/tree.ts";
 
@@ -32,6 +33,7 @@ type Previous = { id: string; turn: Turn };
 type View = { last?: Action; collapsed?: Set<string> };
 
 const NARROW = 70; // below this many columns, show one side at a time
+const BRANCH_OVERLAY: OverlayOptions = { ...POPUP_OVERLAY, width: "90%", maxHeight: "90%" };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -123,7 +125,8 @@ function show(
 	const collapsed = view.collapsed ?? defaultCollapsed(top, [active, previousBranch, lastBranch]);
 	view.collapsed = collapsed;
 
-	return ctx.ui.custom<Action | undefined>(
+	return popupDialog<Action | undefined>(
+		ctx,
 		(tui, theme, keys, done) => {
 			let rows: Row[] = [];
 			let row = 0;
@@ -285,13 +288,9 @@ function show(
 				capturesViewportInput: true,
 				invalidate() {},
 				render(width: number): string[] {
-					const inner = width - 4;
-					const height = Math.max(5, Math.floor(tui.terminal.rows * 0.8) - 4);
-					const edge = theme.fg("borderAccent", "│");
-					const rule = (l: string, r: string, title = "") => {
-						const head = title ? `─ ${title} ` : "";
-						return theme.fg("borderAccent", l + head + "─".repeat(Math.max(0, width - 2 - visibleWidth(head))) + r);
-					};
+					const frame = dialogFrame(theme, width);
+					const inner = frame.contentWidth;
+					const height = Math.max(1, popupMaxLines(tui, BRANCH_OVERLAY) - 6);
 
 					let body: string[];
 					if (inner < NARROW) {
@@ -331,9 +330,13 @@ function show(
 							? `Search: ${words.join(" ")}`
 							: `Branches (${all.length})`;
 					return [
-						rule("╭", "╮", truncateToWidth(title, Math.max(1, width - 8), "…")),
-						...[...body, help].map((line) => `${edge} ${line} ${edge}`),
-						rule("╰", "╯"),
+						frame.top(),
+						frame.row(theme.fg("accent", theme.bold(title))),
+						frame.divider(),
+						...body.map((line) => frame.row(line)),
+						frame.divider(),
+						frame.row(help),
+						frame.bottom(),
 					].map((line) => truncateToWidth(line, width));
 				},
 				handleInput(data: string) {
@@ -410,7 +413,7 @@ function show(
 				},
 			};
 		},
-		{ overlay: true, overlayOptions: { width: "90%", maxHeight: "90%" } },
+		{ overlayOptions: BRANCH_OVERLAY },
 	);
 }
 

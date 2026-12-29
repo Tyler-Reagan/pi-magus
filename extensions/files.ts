@@ -8,10 +8,10 @@
  * Needs the `rex` and `leaf` CLIs and a pi pane run by Rex (REX_BLOCK).
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { DynamicBorder } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, Input, matchesKey, SelectList, truncateToWidth, type KeyId } from "@earendil-works/pi-tui";
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { dialogFrame, popupDialog, popupMaxLines } from "../lib/dialog.ts";
 import { addMention, displayPath, mergeFiles, parseStatus, toolPaths } from "../lib/files.ts";
 import type { FileItem } from "../lib/files.ts";
 import { completePaths, openInEditor, openSplit, parseTarget } from "../lib/rex-edit.ts";
@@ -49,17 +49,18 @@ export default function (pi: ExtensionAPI) {
 			value: f.path,
 			label: `${f.status ?? "  "} ${displayPath(f.path, ctx.cwd)}`,
 		}));
-		return ctx.ui.custom<Pick | undefined>((tui, theme, _keys, done) => {
-			const border = new DynamicBorder((s) => theme.fg("accent", s));
+		return popupDialog<Pick | undefined>(ctx, (tui, theme, _keys, done) => {
 			const search = new Input();
 			search.focused = true;
+			// 8 chrome rows + one SelectList scroll-info row; leave the rest for items
+			const maxVisible = Math.max(3, Math.min(12, popupMaxLines(tui) - 9));
 			let list: SelectList;
 			const choose = (action: Action) => {
 				const file = byPath.get(list.getSelectedItem()?.value ?? "");
 				if (file) done({ action, file });
 			};
 			const filter = () => {
-				list = new SelectList(fuzzyFilter(items, search.getValue(), (i) => i.label), 12, {
+				list = new SelectList(fuzzyFilter(items, search.getValue(), (i) => i.label), maxVisible, {
 					selectedPrefix: (s) => theme.fg("accent", s),
 					selectedText: (s) => theme.fg("accent", s),
 					description: (s) => theme.fg("muted", s),
@@ -72,13 +73,15 @@ export default function (pi: ExtensionAPI) {
 			filter();
 			const help = `enter view · ${formatShortcut(editKey)} edit · ${formatShortcut(diffKey)} diff · tab @mention · esc close`;
 			return {
-				render: (width: number) => [
-					...border.render(width),
-					...search.render(width),
-					...list.render(width),
-					truncateToWidth(theme.fg("dim", help), width),
-					...border.render(width),
-				],
+				render: (width: number) => {
+					const frame = dialogFrame(theme, width);
+					const lines = [frame.top(), frame.row(theme.fg("accent", `Files (${files.length})`)), frame.divider()];
+					for (const line of search.render(frame.contentWidth)) lines.push(frame.row(line));
+					lines.push(frame.divider());
+					for (const line of list.render(frame.contentWidth)) lines.push(frame.row(line));
+					lines.push(frame.divider(), frame.row(theme.fg("dim", help)), frame.bottom());
+					return lines.map((line) => truncateToWidth(line, width));
+				},
 				invalidate: () => list.invalidate(),
 				handleInput(data: string) {
 					if (matchesKey(data, editKey)) return choose("edit");
