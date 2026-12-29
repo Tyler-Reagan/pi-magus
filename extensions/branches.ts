@@ -15,7 +15,7 @@
  * the active path are folded by default.
  *
  * Branches live inside one session file. Forks — separate session files made
- * with /fork, /clone or /fork-split — are a separate concept.
+ * with /fork, /clone, /fork-split or /clone-split — are a separate concept.
  *
  * Jumping works like /tree, including the choice to summarize what you leave.
  * ● is where you are, ↩ is where you last jumped from.

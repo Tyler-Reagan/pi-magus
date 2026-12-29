@@ -39,7 +39,7 @@ they branched from and fold so long sessions stay readable.
   `{ "magus": { "branches": { "icons": false } } }` in
   `~/.pi/agent/settings.json` or `.pi/settings.json`.
 - **Branches vs forks**: `/branches` shows branches inside the current session.
-  Forks made with `/fork`, `/clone` or `/fork-split` are separate session files
+  Forks made with `/fork`, `/clone`, `/fork-split` or `/clone-split` are separate session files
   and a separate concept.
 - **Branch provenance**: child branches show where and when they branched from
   their parent in the preview header (parent branch, turn, age).
@@ -119,11 +119,13 @@ Requires running inside Rex (`REX_BLOCK`), with the `rex` and `leaf` CLIs on `PA
 
 `Cmd+Shift+H` or `/shortcuts` opens a popup listing Pi extension shortcuts grouped by extension (not Rex or macOS shortcuts). Select a shortcut and press Enter to rebind it; empty input resets to the default. Conflicting keys are flagged live; pressing Enter once warns and a second Enter saves anyway. Changes are saved to each shortcut's config file (`~/.pi/agent/pi-magus-shortcuts.json`, `web-search.json`, or `rpiv-todo/config.json`) and apply after `/reload`.
 
-### `/fork-split`: fork the session into a Rex pane
+### `/fork-split` and `/clone-split`: fork or clone into a Rex pane
 
-Forks the current session into a new pi pane beside this one, so both can continue independently. It asks where to fork from, with **Clone** selected: the whole session is copied and the fork continues after the latest reply, like `/clone`. Choosing one of your messages instead forks before it, like `/fork`: the new pane holds the history up to that message, without it.
+`/fork` and `/clone`, but the new session opens in a pane beside this one, so the original stays open.
 
-- `/fork-split d <prompt>` opens the pane below instead of to the right (`r`, `l` and `u` work too, as do the full words) and starts the fork with that prompt.
+- `/fork-split` asks which of your messages to fork before. The new pane holds the history before it, with the message in its editor, unsent.
+- `/clone-split` copies the active branch up to where you are now.
+- Both take one optional direction: `r` (default), `l`, `u`, `d`, or the full words.
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`. The session needs at least one message.
 
