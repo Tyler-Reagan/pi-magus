@@ -27,6 +27,12 @@ export type Branch = {
 
 export type Row = { branch: Branch; prefix: string };
 
+/** Nerd Font branch/fork icon, or "" when icons are off. */
+export function branchIcon(hasParent: boolean | undefined, nerd: boolean): string {
+  if (!nerd) return "";
+  return hasParent ? "\uF126" : "\uE0A0";
+}
+
 /** Entries come in the order they were written, so parents always precede children. */
 export function readTurns(entries: any[]): { roots: Turn[]; owner: Map<string, Turn> } {
   const roots: Turn[] = [];
@@ -86,6 +92,18 @@ export function allBranches(top: Branch[]): Branch[] {
   };
   top.forEach(walk);
   return out;
+}
+
+/** True when every entry of `ids` the tree knows lies on `branch` or one of the branches above it. */
+export function liesOn(owner: Map<string, Turn>, branch: Branch, ids: Set<string>): boolean {
+  let any = false;
+  for (const id of ids) {
+    const turn = owner.get(id);
+    if (!turn) continue;
+    any = true;
+    for (let b: Branch | undefined = branch; b && !b.turns.includes(turn); b = b.parent) if (!b.parent) return false;
+  }
+  return any;
 }
 
 /**

@@ -4,6 +4,21 @@ Extensions and code for a custom UI for the pi / pi-bolt agent harness.
 
 ## Components
 
+### Dialog conventions
+
+Dialogs are either **inline** or **popup** (contract and helpers in `lib/dialog.ts`):
+
+- **Inline** (no overlay): a linear flow or something tightly tied to the
+  conversation. It replaces the composer area while the transcript stays
+  visible above. Examples: `/answer` and `/loop` setup in `agent-primitives`.
+- **Popup** (`popupDialog`, `overlay: true`): browsing or showing all content
+  up front, like a legend. It floats centered over the transcript. Examples:
+  `/files`, `/branches`, `/shortcuts`.
+
+Popup dialogs share the rounded frame language (top border, title row,
+dividers, footer row, bottom border) via `dialogFrame`. Inline dialogs in
+`agent-primitives` draw their own matching rounded boxes.
+
 ### Startup header
 
 Replaces the startup TUI header with the star-surrounded, gradient `MAGUS` wordmark.
@@ -18,11 +33,21 @@ A session branch browser with a real hierarchy: branches fork under the branch
 they split from and fold so long sessions stay readable.
 
 - **Hierarchy**: nested branches are indented with tree connectors. Each row
-  shows the branch's turn count and age (no token/cost stats).
+  shows the branch's turn count and age (no token/cost stats). A `›` marker
+  follows the selection; active and previous branches keep `●` / `↩` markers.
+- **Icons**: Nerd Font branch and fork icons are on by default. Disable them
+  with `{ "magus": { "branches": { "icons": false } } }` in
+  `~/.pi/agent/settings.json` or `.pi/settings.json`.
+- **Forked sessions**: `/fork`, `/clone` and `/fork-split` save forks as separate
+  session files. They appear in the same tree, and jumping to one switches to
+  its session. A fork shows up once you send a message in it. Branches from
+  other sessions can't be renamed from here. You're asked first if another
+  running pi has that session open.
 - **Fork provenance**: child branches show where and when they forked in the
   preview header (parent branch, fork turn, age).
 - **Collapse**: branches with children that are not on the active path are
-  folded by default; `space` toggles the selected branch.
+  folded by default; `space` toggles the selected branch, and `←` / `→` fold
+  it or step to its parent / first child.
 - **Search**: `/` searches your messages and the agent's last replies across
   every branch. `esc` clears the search while keeping the selected match.
 - **Inline rename**: `r` turns the selected row into an input field. `enter`
@@ -33,8 +58,8 @@ they split from and fold so long sessions stay readable.
 ### Keys
 
 ```
-↑↓ move · tab/←→ switch side · enter jump there · space fold · / search
-r rename · b back · e end · esc close
+↑↓ move · tab preview/branches · ←→ fold/parent/first child · enter jump there
+space fold · / search · r rename · b back · e last message · esc close
 ```
 
 ### `/powerline`: status bar & rounded editor border
@@ -64,28 +89,43 @@ Opens a file in `$VISUAL`/`$EDITOR` (falling back to the first of `vim`, `nvim`,
 
 - `/edit src/a.ts:42` opens at a line.
 - `/edit` picks from files pi edited or wrote this session (most recent first).
-- `ctrl+shift+e` opens the file pi changed last, at the changed line.
+- `Cmd+Shift+E` opens the file pi changed last, at the changed line.
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
 
 ### `/files`: find, view, edit and diff files in Rex
 
-Opens a picker with changed files first, then files pi touched this session, then the rest of the repo. Files open in a Rex split beside pi.
+Opens a tree browser with changed files first, then files pi touched this session, then the rest of the repo. Files open in a Rex split beside pi.
 
-- `/files` or `ctrl+shift+o` opens the picker. Type to filter.
+- `/files` or `Cmd+Shift+O` opens the picker popup. Type to filter the whole tree.
 - `/files ~/Downloads/paper.pdf` views any file directly, including gitignored ones.
+- Folders on the path to changed files start open; Enter or Left/Right folds folders, Enter views a file.
 
 ```
-enter view in leaf · ctrl+shift+e edit · ctrl+d diff in leaf · tab add @file to the prompt · esc close
+↑↓ move · enter open · ←→ fold · Cmd+Shift+E edit · Cmd+Shift+R diff · tab @mention · esc close
+```
+
+Changed files show a colored git badge (`M` modified, `A` added, `D` deleted, `R` renamed, `?` untracked, `!` conflict), folders show how many changed files they contain, and the title shows the total changed count. The hint row wraps instead of clipping on narrow terminals.
+
+Nerd Font folder, status and file-type icons are on by default. Disable them in `~/.pi/agent/settings.json` or `.pi/settings.json` if your terminal lacks a patched font:
+
+```json
+{ "magus": { "files": { "icons": false } } }
 ```
 
 For a deleted file, diff opens the whole working-tree diff.
 
 Requires running inside Rex (`REX_BLOCK`), with the `rex` and `leaf` CLIs on `PATH`.
 
+### `/shortcuts`: shortcut help and rebinding
+
+`Cmd+Shift+H` or `/shortcuts` opens a popup listing Pi extension shortcuts grouped by extension (not Rex or macOS shortcuts). Select a shortcut and press Enter to rebind it; empty input resets to the default. Conflicting keys are flagged live; pressing Enter once warns and a second Enter saves anyway. Changes are saved to each shortcut's config file (`~/.pi/agent/pi-magus-shortcuts.json`, `web-search.json`, or `rpiv-todo/config.json`) and apply after `/reload`.
+
 ### `/fork-split`: fork the session into a Rex pane
 
-Forks the current session (`pi --fork`) into a new pi pane beside this one, so both can continue independently. `/fork-split <prompt>` starts the fork with that prompt.
+Forks the current session into a new pi pane beside this one, so both can continue independently. It asks where to fork from, with **Clone** selected: the whole session is copied and the fork continues after the latest reply, like `/clone`. Choosing one of your messages instead forks before it, like `/fork`: the new pane holds the history up to that message, without it.
+
+- `/fork-split d <prompt>` opens the pane below instead of to the right (`r`, `l` and `u` work too, as do the full words) and starts the fork with that prompt.
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`. The session needs at least one message.
 

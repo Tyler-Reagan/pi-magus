@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allBranches, defaultCollapsed, readBranches, readTurns, rowsOf } from "../lib/tree.ts";
+import { allBranches, branchIcon, defaultCollapsed, readBranches, readTurns, rowsOf } from "../lib/tree.ts";
 
 const stamp = "2026-01-01T00:00:00.000Z";
 const user = (id: string, parentId?: string) => ({
@@ -173,4 +173,12 @@ test("siblings order by fork point and connectors recompute when filtered", () =
       ["u2a", "└─ "],
     ],
   );
+});
+
+test("branch icons stay empty without Nerd Fonts and distinguish forks when enabled", () => {
+  assert.equal(branchIcon(false, false), "");
+  assert.equal(branchIcon(true, false), "");
+  assert.equal(branchIcon(false, true), "\uE0A0");
+  assert.equal(branchIcon(true, true), "\uF126");
+  assert.notEqual(branchIcon(false, true), branchIcon(true, true));
 });
