@@ -91,6 +91,16 @@ Opens a file in `$VISUAL`/`$EDITOR` (falling back to the first of `vim`, `nvim`,
 
 Requires running inside Rex (`REX_BLOCK`) and the `rex` CLI on `PATH`.
 
+### `/diff`: review locally modified files in Rex
+
+Opens a picker of files with git status (the same set `/files` marks) and hands the choice to `leaf diff` in a Rex split beside pi.
+
+```
+↑↓ move · enter diff · esc close
+```
+
+Enter on a file diffs that file; Enter on the first row (`All changes`) diffs the whole working tree, including untracked files. Deleted files open the whole diff because `leaf` refuses a deleted path. `/diff` says `Working tree clean.` when nothing is changed. Needs `rex` and `leaf`.
+
 ### `/files`: find, view, edit and diff files in Rex
 
 Opens a tree browser with changed files first, then files pi touched this session, then the rest of the repo. Files open in a Rex split beside pi.

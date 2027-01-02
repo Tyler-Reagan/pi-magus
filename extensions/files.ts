@@ -11,7 +11,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, Input, matchesKey, truncateToWidth, visibleWidth, type KeyId } from "@earendil-works/pi-tui";
 import { existsSync, statSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import { dialogFrame, popupDialog, popupMaxLines, scrollStart, wrapHints } from "../lib/dialog.ts";
 import {
 	addMention,
@@ -19,10 +19,8 @@ import {
 	displayPath,
 	fileIcon,
 	folderIcon,
-	mergeFiles,
-	parseStatus,
+	listFiles,
 	statusMeta,
-	toolPaths,
 } from "../lib/files.ts";
 import type { FileItem, FileTreeDir } from "../lib/files.ts";
 import { useNerdIcons } from "../lib/icons.ts";
@@ -45,22 +43,6 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		sessionCwd = ctx.cwd;
 	});
-
-	async function listFiles(ctx: ExtensionContext): Promise<FileItem[]> {
-		const touched = toolPaths(ctx.sessionManager.getBranch(), ctx.cwd).filter(isFile);
-		// --show-cdup rather than --show-toplevel: that one resolves symlinks, so paths wouldn't match pi's
-		const top = await pi.exec("git", ["rev-parse", "--show-cdup"], { cwd: ctx.cwd });
-		if (top.code !== 0) return mergeFiles([], new Map(), touched);
-		const root = resolve(ctx.cwd, top.stdout.trim());
-		const [tracked, status] = await Promise.all([
-			pi.exec("git", ["ls-files", "-z"], { cwd: root }),
-			pi.exec("git", ["status", "--porcelain=1", "-z", "--untracked-files=all"], { cwd: root }),
-		]);
-		const failed = [tracked, status].find((r) => r.code !== 0);
-		if (failed) ctx.ui.notify(`git failed: ${failed.stderr.trim()}`, "error");
-		const repo = tracked.stdout.split("\0").filter(Boolean).map((p) => resolve(root, p));
-		return mergeFiles(repo, parseStatus(status.stdout, root), touched);
-	}
 
 	function pick(ctx: ExtensionContext, files: FileItem[]): Promise<Pick | undefined> {
 		const showIcons = useNerdIcons(ctx.cwd, "files");
@@ -331,7 +313,7 @@ export default function (pi: ExtensionAPI) {
 
 	async function browse(ctx: ExtensionContext) {
 		if (ctx.mode !== "tui") return ctx.ui.notify("/files needs the terminal UI.", "error");
-		const files = await listFiles(ctx);
+		const files = await listFiles(pi, ctx);
 		if (files.length === 0) return ctx.ui.notify("No files found. Open one with /files <path>.", "info");
 		const picked = await pick(ctx, files);
 		if (picked) await run(picked, ctx);

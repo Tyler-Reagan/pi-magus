@@ -1,3 +1,5 @@
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { parseTarget } from "./rex-edit.ts";
 
@@ -161,6 +163,25 @@ export function mergeFiles(repo: string[], status: Map<string, string>, touched:
 export function displayPath(path: string, cwd: string): string {
 	const rel = relative(cwd, path);
 	return rel === ".." || rel.startsWith("../") ? path : rel;
+}
+
+/** Repo files with git status: changed files first, then files pi touched, then the rest. */
+export async function listFiles(pi: ExtensionAPI, ctx: ExtensionContext): Promise<FileItem[]> {
+	const touched = toolPaths(ctx.sessionManager.getBranch(), ctx.cwd).filter(
+		(path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
+	);
+	// --show-cdup rather than --show-toplevel: that one resolves symlinks, so paths wouldn't match pi's
+	const top = await pi.exec("git", ["rev-parse", "--show-cdup"], { cwd: ctx.cwd });
+	if (top.code !== 0) return mergeFiles([], new Map(), touched);
+	const root = resolve(ctx.cwd, top.stdout.trim());
+	const [tracked, status] = await Promise.all([
+		pi.exec("git", ["ls-files", "-z"], { cwd: root }),
+		pi.exec("git", ["status", "--porcelain=1", "-z", "--untracked-files=all"], { cwd: root }),
+	]);
+	const failed = [tracked, status].find((r) => r.code !== 0);
+	if (failed) ctx.ui.notify(`git failed: ${failed.stderr.trim()}`, "error");
+	const repo = tracked.stdout.split("\0").filter(Boolean).map((p) => resolve(root, p));
+	return mergeFiles(repo, parseStatus(status.stdout, root), touched);
 }
 
 /** Prompt text with an @mention of `path` added at the end. */
